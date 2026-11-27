@@ -118,10 +118,8 @@ export function calculateMaxHistoricalConsecutiveAlpha(studentAtts) {
  * @returns {Object} Hasil evaluasi risiko lengkap
  */
 export function evaluateAttendanceRisk({
-  student,
   ekskul,
-  studentAtts = [],
-  validSessions = []
+  studentAtts = []
 }) {
   const hadir = studentAtts.filter(a => a.status === 'hadir').length
   const izin = studentAtts.filter(a => a.status === 'izin').length
@@ -141,7 +139,6 @@ export function evaluateAttendanceRisk({
   const isMandatory = Boolean(ekskul?.is_mandatory)
 
   let warningLevel = null // 'TEGURAN' | 'PERINGATAN' | null (Aman)
-  let warningLabel = ''
   let warningReasons = []
   let actionRecommendation = 'Pertahankan keaktifan dan kehadiran.'
   const riskTags = []
@@ -187,7 +184,6 @@ export function evaluateAttendanceRisk({
 
     if (isCriticalStreak || isCriticalTotalAlpha || isCriticalPercentage || isPassiveStudent) {
       warningLevel = 'TEGURAN'
-      warningLabel = 'TEGURAN'
       actionRecommendation = 'Panggil Siswa & Orang Tua ke Ruang BK / Terbitkan Surat Peringatan (SP).'
 
       if (isCriticalStreak) {
@@ -208,7 +204,6 @@ export function evaluateAttendanceRisk({
       }
     } else if (isWarningTotalAlpha || isWarningPercentage) {
       warningLevel = 'PERINGATAN'
-      warningLabel = 'PERINGATAN'
       actionRecommendation = 'Pembinaan & Konfirmasi Kehadiran oleh Wali Kelas & Pelatih.'
 
       if (isWarningTotalAlpha) {
@@ -234,7 +229,6 @@ export function evaluateAttendanceRisk({
 
     if (isCriticalStreak || isCriticalTotalAlpha || isCriticalPercentage || isPassiveStudent) {
       warningLevel = 'TEGURAN'
-      warningLabel = 'TEGURAN'
       actionRecommendation = 'Panggilan BK & Klarifikasi Komitmen / Pengunduran Diri Ekskul.'
 
       if (isCriticalStreak) {
@@ -255,7 +249,6 @@ export function evaluateAttendanceRisk({
       }
     } else if (isWarningStreak || isWarningTotalAlpha || isWarningPercentage) {
       warningLevel = 'PERINGATAN'
-      warningLabel = 'PERINGATAN'
       actionRecommendation = 'Konfirmasi Keaktifan Siswa oleh Wali Kelas & Pelatih.'
 
       if (isWarningStreak) {

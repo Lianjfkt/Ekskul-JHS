@@ -4,6 +4,7 @@ import { ProtectedRoute } from '../components/shared/ProtectedRoute'
 import DashboardLayout from '../components/shared/DashboardLayout'
 import Login from '../pages/auth/Login'
 import Register from '../pages/auth/Register'
+const ResetPassword = lazy(() => import('../pages/auth/ResetPassword'))
 
 // Lazy load components to optimize initial load bundle sizes
 const AdminDashboard = lazy(() => import('../pages/admin/AdminDashboard'))
@@ -39,6 +40,7 @@ export default function AppRouter() {
         <Route path="/" element={<Navigate to="/auth/login" replace />} />
         <Route path="/auth/login" element={<Login />} />
         <Route path="/auth/register" element={<Register />} />
+        <Route path="/auth/reset-password" element={<ResetPassword />} />
 
         {/* Dashboard Layout Wrapper for Protected Routes */}
         <Route element={<DashboardLayout />}>

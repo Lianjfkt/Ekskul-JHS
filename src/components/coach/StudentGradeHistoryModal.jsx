@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { enrichGradeStats } from '../../utils/gradeUtils'
 import { X, History, TrendingUp, ShieldAlert, Clock, User, Calendar } from 'lucide-react'
@@ -21,7 +21,7 @@ export default function StudentGradeHistoryModal({
     if (isOpen && student?.id && extracurricularId) {
       loadHistoryData()
     }
-  }, [isOpen, student?.id, extracurricularId])
+  }, [isOpen, student?.id, extracurricularId, loadHistoryData])
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -33,7 +33,8 @@ export default function StudentGradeHistoryModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
 
-  const loadHistoryData = async () => {
+  const loadHistoryData = useCallback(async () => {
+    if (!student?.id || !extracurricularId) return
     setLoading(true)
     setErrorMsg('')
     try {
@@ -73,7 +74,7 @@ export default function StudentGradeHistoryModal({
     } finally {
       setLoading(false)
     }
-  }
+  }, [student?.id, extracurricularId])
 
   if (!isOpen || !student) return null
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useParentChildren } from '../../hooks/useParentChildren'
 import { useAttendanceSummary } from '../../hooks/useAttendanceSummary'
 import { supabase } from '../../lib/supabaseClient'
@@ -26,15 +26,8 @@ export default function ParentAttendance() {
  const [selectedEkskul, setSelectedEkskul] = useState('')
  const [loading, setLoading] = useState(true)
 
- useEffect(() => {
- if (studentId) {
- fetchEnrollments()
- } else {
- setEnrollments([])
- }
- }, [studentId])
-
- const fetchEnrollments = async () => {
+ const fetchEnrollments = useCallback(async () => {
+ if (!studentId) return
  setLoading(true)
  try {
  const { data } = await supabase
@@ -45,7 +38,7 @@ export default function ParentAttendance() {
  `)
  .eq('student_id', studentId)
  .eq('status', 'active')
- 
+
  const list = (data || []).map(d => ({
  id: d.extracurriculars.id,
  name: d.extracurriculars.name
@@ -54,13 +47,23 @@ export default function ParentAttendance() {
  setEnrollments(list)
  if (list.length > 0) {
  setSelectedEkskul(list[0].id)
+ } else {
+ setSelectedEkskul('')
  }
  } catch (err) {
  console.error(err)
  } finally {
  setLoading(false)
  }
+ }, [studentId])
+
+ useEffect(() => {
+ if (studentId) {
+ fetchEnrollments()
+ } else {
+ setEnrollments([])
  }
+ }, [studentId, fetchEnrollments])
 
  const { summary, attendances, loading: attLoading } = useAttendanceSummary(studentId, selectedEkskul)
 

@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useState, useEffect, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
 import { useParentChildren } from '../../hooks/useParentChildren'
 import { useAttendanceSummary } from '../../hooks/useAttendanceSummary'
 import { supabase } from '../../lib/supabaseClient'
@@ -51,12 +51,7 @@ export default function ParentExtracurricularDetail() {
 
  const { summary, attendances, loading: attLoading } = useAttendanceSummary(studentId, ekskulId)
 
- useEffect(() => {
- if (ekskulId) fetchEkskul()
- if (ekskulId && studentId) fetchGrades()
- }, [ekskulId, studentId])
-
- const fetchEkskul = async () => {
+ const fetchEkskul = useCallback(async () => {
  setLoadingEkskul(true)
  try {
  const { data } = await supabase
@@ -67,9 +62,10 @@ export default function ParentExtracurricularDetail() {
  setEkskul(data)
  } catch (err) { console.error(err) }
  finally { setLoadingEkskul(false) }
- }
+ }, [ekskulId])
 
- const fetchGrades = async () => {
+ const fetchGrades = useCallback(async () => {
+ if (!ekskulId || !studentId) return
  setLoadingGrades(true)
  try {
  const { data } = await supabase
@@ -85,7 +81,12 @@ export default function ParentExtracurricularDetail() {
  setGrades(enriched)
  } catch (err) { console.error(err) }
  finally { setLoadingGrades(false) }
- }
+ }, [ekskulId, studentId])
+
+ useEffect(() => {
+ if (ekskulId) fetchEkskul()
+ if (ekskulId && studentId) fetchGrades()
+ }, [ekskulId, studentId, fetchEkskul, fetchGrades])
 
  // Donut chart data
  const donutData = [

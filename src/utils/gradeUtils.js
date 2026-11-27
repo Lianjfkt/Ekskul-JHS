@@ -48,3 +48,25 @@ export function enrichGradeStats(grade) {
   const avg = calculateAvgScore(grade.attitude_score, grade.skill_score, grade.activity_score)
   return { avg, predikat: getPredikat(avg) }
 }
+
+export const SEMESTER_ORDER = {
+  'Pertengahan Semester Ganjil': 1,
+  'Akhir Semester Ganjil': 2,
+  'Pertengahan Semester Genap': 3,
+  'Akhir Semester Genap': 4,
+}
+
+/**
+ * Urutkan array nilai secara kronologis berdasarkan tahun ajaran dan semester.
+ *
+ * @param {Array} grades
+ * @returns {Array}
+ */
+export function sortGradesChronologically(grades) {
+  return [...grades].sort((a, b) => {
+    if (a.academic_year !== b.academic_year) {
+      return (a.academic_year || '').localeCompare(b.academic_year || '')
+    }
+    return (SEMESTER_ORDER[a.semester] || 0) - (SEMESTER_ORDER[b.semester] || 0)
+  })
+}

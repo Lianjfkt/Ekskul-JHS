@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { X, FileSpreadsheet, ChevronRight, ChevronLeft, Upload, Download } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 
@@ -32,7 +32,7 @@ export default function ImportCSVModal({ isOpen, onClose, type = 'students', onS
   const [step, setStep] = useState(STEP_UPLOAD)
 
   // File & parse state
-  const [file, setFile] = useState(null)
+  const [, setFile] = useState(null)
   const [isParsing, setIsParsing] = useState(false)
   const [parseError, setParseError] = useState('')
   const [rawRows, setRawRows] = useState([])
@@ -65,9 +65,9 @@ export default function ImportCSVModal({ isOpen, onClose, type = 'students', onS
   useEffect(() => {
     if (!isOpen) return
     loadReferenceData()
-  }, [isOpen, type])
+  }, [isOpen, type, loadReferenceData])
 
-  async function loadReferenceData() {
+  const loadReferenceData = useCallback(async () => {
     setIsLoadingRef(true)
     try {
       if (type === 'student_master') {
@@ -104,7 +104,7 @@ export default function ImportCSVModal({ isOpen, onClose, type = 'students', onS
       }
     } catch (_) { /* silently ignore */ }
     setIsLoadingRef(false)
-  }
+  }, [type])
 
   // Reset on close
   function handleClose() {

@@ -1,14 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { useAuthStore } from '../../stores/authStore'
 import { matchesClass } from '../../utils/classHelper'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { 
- ClipboardCheck, Calendar, ShieldAlert, Check, 
- Users, AlertCircle, Save, Info, Trophy, Search, X, CheckCheck
+ ShieldAlert, Check, 
+ Users, Save, Info, Search, X, CheckCheck
 } from 'lucide-react'
 import { toast } from '@/stores/toastStore'
 import { soundManager } from '@/utils/soundEffects'
@@ -50,30 +50,31 @@ export default function CoachAttendances() {
    toast.success(`Semua ${students.length} siswa ditandai Hadir!`, 'Cepat & Praktis')
  }
 
- useEffect(() => {
- if (user) {
- fetchEkskuls()
- }
- }, [user])
+  // Fetch managed extracurriculars
+  const fetchEkskuls = useCallback(async () => {
+    if (!user?.id) return
+    try {
+      const { data, error } = await supabase
+        .from('extracurriculars')
+        .select('id, name')
+        .or(`coach_id.eq.${user.id},coach_id_2.eq.${user.id},coach_id_3.eq.${user.id}`)
+      if (error) throw error
+      setManagedEkskuls(data || [])
 
- // Fetch managed extracurriculars
- const fetchEkskuls = async () => {
- try {
- const { data, error } = await supabase
- .from('extracurriculars')
- .select('id, name')
- .or(`coach_id.eq.${user.id},coach_id_2.eq.${user.id},coach_id_3.eq.${user.id}`)
- if (error) throw error
- setManagedEkskuls(data || [])
- 
- if (data && data.length > 0) {
- setSelectedEkskul(data[0].id)
- }
- } catch (err) {
- console.error(err)
- setErrorMsg('Gagal memuat ekskul: ' + err.message)
- }
- }
+      if (data && data.length > 0) {
+        setSelectedEkskul(data[0].id)
+      }
+    } catch (err) {
+      console.error(err)
+      setErrorMsg('Gagal memuat ekskul: ' + err.message)
+    }
+  }, [user?.id])
+
+  useEffect(() => {
+    if (user) {
+      fetchEkskuls()
+    }
+  }, [user, fetchEkskuls])
 
  // Fetch sessions when selected extracurricular changes
  useEffect(() => {
@@ -107,18 +108,7 @@ export default function CoachAttendances() {
  }
 
  // Load students and their existing attendance when session changes
- useEffect(() => {
- if (selectedEkskul && selectedSession) {
- setSearchTerm('')
- loadAttendanceData(selectedEkskul, selectedSession)
- } else {
- setStudents([])
- setAttendanceSheet({})
- setSearchTerm('')
- }
- }, [selectedEkskul, selectedSession])
-
- const loadAttendanceData = async (ekskulId, sessionId) => {
+ const loadAttendanceData = useCallback(async (ekskulId, sessionId) => {
  setLoading(true)
  setErrorMsg('')
  setSuccessMsg('')
@@ -195,7 +185,19 @@ export default function CoachAttendances() {
  } finally {
  setLoading(false)
  }
+ }, [sessions])
+
+ // Load students and their existing attendance when session changes
+ useEffect(() => {
+ if (selectedEkskul && selectedSession) {
+ setSearchTerm('')
+ loadAttendanceData(selectedEkskul, selectedSession)
+ } else {
+ setStudents([])
+ setAttendanceSheet({})
+ setSearchTerm('')
  }
+ }, [selectedEkskul, selectedSession, loadAttendanceData])
 
  const handleStatusChange = (studentId, status) => {
  setAttendanceSheet(sheet => ({

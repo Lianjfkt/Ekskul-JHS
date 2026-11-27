@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useParentChildren } from '../../hooks/useParentChildren'
 import { useGrades } from '../../hooks/useGrades'
-import { enrichGradeStats } from '../../utils/gradeUtils'
+import { enrichGradeStats, sortGradesChronologically } from '../../utils/gradeUtils'
 import {
  Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
  ResponsiveContainer, Tooltip as RechartsTooltip, Legend,
@@ -12,20 +12,6 @@ import { Button } from '@/components/ui/button'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { addKopSuratToPDF } from '../../utils/pdfHelper'
-
-const SEMESTER_ORDER = {
-  'Pertengahan Semester Ganjil': 1,
-  'Akhir Semester Ganjil': 2,
-  'Pertengahan Semester Genap': 3,
-  'Akhir Semester Genap': 4,
-}
-
-function sortGradesChronologically(grades) {
-  return [...grades].sort((a, b) => {
-    if (a.academic_year !== b.academic_year) return a.academic_year.localeCompare(b.academic_year)
-    return (SEMESTER_ORDER[a.semester] || 0) - (SEMESTER_ORDER[b.semester] || 0)
-  })
-}
 
 export default function ParentGrades() {
  const { selectedChild, loading: childrenLoading } = useParentChildren()

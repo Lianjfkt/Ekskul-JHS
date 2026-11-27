@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { 
-  GraduationCap, ShieldAlert, Check, Users, Save, Info, History, Sparkles
+  ShieldAlert, Check, Users, Save, Info, History, Sparkles
 } from 'lucide-react'
 import { toast } from '@/stores/toastStore'
 import { soundManager } from '@/utils/soundEffects'
@@ -47,9 +47,10 @@ export default function CoachGrades() {
  if (user) {
  fetchEkskuls()
  }
- }, [user])
+ }, [user, fetchEkskuls])
 
- const fetchEkskuls = async () => {
+ const fetchEkskuls = useCallback(async () => {
+ if (!user?.id) return
  try {
  const { data, error } = await supabase
  .from('extracurriculars')
@@ -65,7 +66,7 @@ export default function CoachGrades() {
  console.error(err)
  setErrorMsg('Gagal memuat ekskul: ' + err.message)
  }
- }
+ }, [user?.id])
 
  // Reload students and existing grades when selection details change
  useEffect(() => {

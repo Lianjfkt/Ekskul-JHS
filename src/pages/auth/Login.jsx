@@ -8,7 +8,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff, ArrowLeft, MailCheck } from 'lucide-react'
+import { supabase } from '@/lib/supabaseClient'
 import { soundManager } from '@/utils/soundEffects'
 
 const loginSchema = z.object({
@@ -20,6 +21,10 @@ export default function Login() {
   const navigate = useNavigate()
   const { login } = useAuthStore()
   const [showPassword, setShowPassword] = useState(false)
+  const [isForgotMode, setIsForgotMode] = useState(false)
+  const [resetEmail, setResetEmail] = useState('')
+  const [resetLoading, setResetLoading] = useState(false)
+  const [resetMsg, setResetMsg] = useState({ type: '', text: '' })
   
   const { register, handleSubmit, formState: { errors, isSubmitting }, setError } = useForm({
     resolver: zodResolver(loginSchema),
@@ -38,6 +43,36 @@ export default function Login() {
     } catch (error) {
       soundManager.playError?.()
       setError("root", { message: "Login gagal. Periksa kembali email dan password Anda." })
+    }
+  }
+
+  const handleForgotPassword = async (e) => {
+    e.preventDefault()
+    setResetMsg({ type: '', text: '' })
+    const trimmed = resetEmail.trim()
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setResetMsg({ type: 'error', text: 'Masukkan alamat email yang valid.' })
+      return
+    }
+    setResetLoading(true)
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
+        redirectTo: `${window.location.origin}/auth/reset-password`,
+      })
+      if (error) throw error
+      soundManager.playSuccess?.()
+      setResetMsg({
+        type: 'success',
+        text: 'Link reset password telah dikirim ke email Anda. Periksa kotak masuk atau folder spam.',
+      })
+    } catch (err) {
+      soundManager.playError?.()
+      setResetMsg({
+        type: 'error',
+        text: err.message || 'Gagal mengirim email reset password.',
+      })
+    } finally {
+      setResetLoading(false)
     }
   }
 
@@ -99,6 +134,58 @@ export default function Login() {
           </CardHeader>
           
           <CardContent className="px-8 pb-8 pt-6">
+            {isForgotMode ? (
+              <form onSubmit={handleForgotPassword} className="space-y-5">
+                <div className="space-y-2">
+                  <Label htmlFor="reset-email" className="font-pixel text-[8px] uppercase tracking-widest text-pixel-lavender">
+                    Email Terdaftar
+                  </Label>
+                  <Input
+                    id="reset-email"
+                    type="email"
+                    placeholder="nama@sekolah.com"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                  />
+                  <p className="font-retro text-sm text-pixel-lavender/80">
+                    Kami akan mengirimkan tautan untuk mengatur ulang password Anda.
+                  </p>
+                </div>
+
+                {resetMsg.text && (
+                  <div
+                    className={`p-3 border-3 font-retro text-base text-center flex items-center justify-center gap-2 ${
+                      resetMsg.type === 'success'
+                        ? 'bg-pixel-green/10 border-pixel-green text-pixel-green'
+                        : 'bg-pixel-red/10 border-pixel-red text-pixel-red'
+                    }`}
+                  >
+                    {resetMsg.type === 'success' && <MailCheck className="w-5 h-5 shrink-0" />}
+                    <span>{resetMsg.text}</span>
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  className="w-full bg-pixel-blue text-pixel-navy font-pixel text-[10px] h-12 shadow-pixel hover:brightness-110"
+                  disabled={resetLoading}
+                >
+                  {resetLoading ? 'MENGIRIM...' : 'KIRIM LINK RESET'}
+                </Button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsForgotMode(false)
+                    setResetMsg({ type: '', text: '' })
+                  }}
+                  className="flex w-full items-center justify-center gap-2 font-retro text-base text-pixel-lavender hover:text-pixel-peach transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  Kembali ke halaman Login
+                </button>
+              </form>
+            ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               <div className="space-y-2">
                 <Label htmlFor="email" className="font-pixel text-[8px] uppercase tracking-widest text-pixel-lavender">
@@ -144,9 +231,16 @@ export default function Login() {
               </div>
 
               <div className="flex justify-end">
-                <span className="font-retro text-sm text-pixel-lavender hover:text-pixel-peach transition-colors">
-                  Lupa password? Hubungi Admin Sekolah
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundManager.playBlip?.()
+                    setIsForgotMode(true)
+                  }}
+                  className="font-retro text-sm text-pixel-lavender hover:text-pixel-peach transition-colors underline underline-offset-2"
+                >
+                  Lupa password?
+                </button>
               </div>
 
               {errors.root && (
@@ -172,6 +266,7 @@ export default function Login() {
                 Belum punya akun? <Link to="/auth/register" className="text-pixel-green hover:text-pixel-yellow font-bold">Daftar sebagai Siswa</Link>
               </div>
             </form>
+            )}
           </CardContent>
 
           <CardFooter className="flex flex-col items-center justify-center border-t-4 border-pixel-gray bg-pixel-navy/50 py-4 px-8 text-center">

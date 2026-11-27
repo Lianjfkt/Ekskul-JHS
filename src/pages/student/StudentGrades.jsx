@@ -1,28 +1,13 @@
 import { useState, useMemo } from 'react'
 import { useAuthStore } from '../../stores/authStore'
 import { useGrades } from '../../hooks/useGrades'
-import { enrichGradeStats } from '../../utils/gradeUtils'
+import { enrichGradeStats, sortGradesChronologically } from '../../utils/gradeUtils'
 import {
  Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
  ResponsiveContainer, Tooltip, Legend,
  LineChart, Line, XAxis, YAxis, CartesianGrid
 } from 'recharts'
 import { GraduationCap, Filter, Loader2, TrendingUp, History, Calendar } from 'lucide-react'
-
-// Semesta sort order for chronological display
-const SEMESTER_ORDER = {
-  'Pertengahan Semester Ganjil': 1,
-  'Akhir Semester Ganjil': 2,
-  'Pertengahan Semester Genap': 3,
-  'Akhir Semester Genap': 4,
-}
-
-function sortGradesChronologically(grades) {
-  return [...grades].sort((a, b) => {
-    if (a.academic_year !== b.academic_year) return a.academic_year.localeCompare(b.academic_year)
-    return (SEMESTER_ORDER[a.semester] || 0) - (SEMESTER_ORDER[b.semester] || 0)
-  })
-}
 
 export default function StudentGrades() {
  const { studentId } = useAuthStore()

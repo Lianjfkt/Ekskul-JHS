@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/authStore'
 import { supabase } from '../../lib/supabaseClient'
@@ -47,9 +47,10 @@ export default function CoachDashboard() {
  if (user) {
  fetchCoachData()
  }
- }, [user])
+ }, [user, fetchCoachData])
 
-  const fetchCoachData = async () => {
+  const fetchCoachData = useCallback(async () => {
+    if (!user?.id) return
     setLoading(true)
     try {
       // 1. Fetch extracurriculars managed by this coach
@@ -207,7 +208,7 @@ export default function CoachDashboard() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [user?.id])
 
  return (
  <div className="space-y-8">

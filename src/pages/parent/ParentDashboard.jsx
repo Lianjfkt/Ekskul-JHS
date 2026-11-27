@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/authStore'
 import { useParentChildren } from '../../hooks/useParentChildren'
@@ -86,9 +86,10 @@ export default function ParentDashboard() {
  setUpcomingSessions([])
  setWarnings([])
  }
- }, [studentId, selectedChild])
+ }, [studentId, selectedChild, fetchDashboardData])
 
- const fetchDashboardData = async () => {
+ const fetchDashboardData = useCallback(async () => {
+ if (!studentId) return
  setLoading(true)
  try {
  // Fetch enrollments + extracurricular info
@@ -233,7 +234,7 @@ export default function ParentDashboard() {
  } finally {
  setLoading(false)
  }
- }
+ }, [studentId, selectedChild])
 
  const greeting = () => {
  const hour = new Date().getHours()

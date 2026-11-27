@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { 
  Search, Plus, Trash2, BookOpen, GraduationCap, 
- X, Check, ShieldAlert, Calendar, Filter, Award, Upload
+ X, Check, ShieldAlert, Calendar, Award, Upload
 } from 'lucide-react'
 import ImportCSVModal from '../../components/import/ImportCSVModal'
 import { auditLogService } from '../../utils/auditLogService'

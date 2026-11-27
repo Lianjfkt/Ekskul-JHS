@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { Bell, Check, Trash2, X } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { Bell } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import { useAuthStore } from '../../stores/authStore'
 import { formatDistanceToNow } from 'date-fns'
@@ -9,7 +9,21 @@ export default function NotificationBell() {
   const { user } = useAuthStore()
   const [notifications, setNotifications] = useState([])
   const [isOpen, setIsOpen] = useState(false)
-  
+
+  const fetchNotifications = useCallback(async () => {
+    if (!user?.id) return
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(20)
+
+    if (!error && data) {
+      setNotifications(data)
+    }
+  }, [user?.id])
+
   useEffect(() => {
     if (user) {
       fetchNotifications()
@@ -35,20 +49,7 @@ export default function NotificationBell() {
         supabase.removeChannel(subscription)
       }
     }
-  }, [user])
-
-  const fetchNotifications = async () => {
-    const { data, error } = await supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(20)
-      
-    if (!error && data) {
-      setNotifications(data)
-    }
-  }
+  }, [user, fetchNotifications])
 
   const markAsRead = async (id) => {
     const { error } = await supabase

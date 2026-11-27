@@ -1,14 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/authStore'
 import { supabase } from '../../lib/supabaseClient'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { 
  Activity, Clock, User, ChevronRight, Layers, 
- Loader2, Plus, X, Check, ShieldAlert, Award 
+ Plus, X, Check, ShieldAlert, Award 
 } from 'lucide-react'
 
 function StatusBadge({ status }) {
@@ -61,9 +60,10 @@ export default function StudentExtracurriculars() {
  if (studentId) {
  fetchEnrollments()
  }
- }, [studentId])
+ }, [studentId, fetchEnrollments])
 
- const fetchEnrollments = async () => {
+ const fetchEnrollments = useCallback(async () => {
+ if (!studentId) return
  setLoading(true)
  try {
  const { data, error } = await supabase
@@ -85,7 +85,7 @@ export default function StudentExtracurriculars() {
  } finally {
  setLoading(false)
  }
- }
+ }, [studentId])
 
  const fetchStudentProfile = async () => {
  if (!studentId) return

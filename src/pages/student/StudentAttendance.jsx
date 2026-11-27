@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useAuthStore } from '../../stores/authStore'
 import { useAttendanceSummary } from '../../hooks/useAttendanceSummary'
 import { supabase } from '../../lib/supabaseClient'
@@ -24,9 +24,10 @@ export default function StudentAttendance() {
 
  useEffect(() => {
  if (studentId) fetchEnrollments()
- }, [studentId])
+ }, [studentId, fetchEnrollments])
 
- const fetchEnrollments = async () => {
+ const fetchEnrollments = useCallback(async () => {
+ if (!studentId) return
  setLoading(true)
  try {
  const { data } = await supabase
@@ -52,7 +53,7 @@ export default function StudentAttendance() {
  } finally {
  setLoading(false)
  }
- }
+ }, [studentId])
 
  const { summary, attendances, loading: attLoading } = useAttendanceSummary(studentId, selectedEkskul)
 

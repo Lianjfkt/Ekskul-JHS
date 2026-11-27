@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { useParentChildren } from '../../hooks/useParentChildren'
 import { supabase } from '../../lib/supabaseClient'
@@ -29,9 +29,10 @@ export default function ParentExtracurriculars() {
  } else {
  setEnrollments([])
  }
- }, [studentId])
+ }, [studentId, fetchEnrollments])
 
- const fetchEnrollments = async () => {
+ const fetchEnrollments = useCallback(async () => {
+ if (!studentId) return
  setLoading(true)
  try {
  const { data, error } = await supabase
@@ -53,7 +54,7 @@ export default function ParentExtracurriculars() {
  } finally {
  setLoading(false)
  }
- }
+ }, [studentId])
 
  if (!selectedChild) {
  return (

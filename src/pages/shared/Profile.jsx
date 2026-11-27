@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { useAuthStore } from '../../stores/authStore'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { User, Lock, Save, CheckCircle2, ShieldAlert } from 'lucide-react'
 
 export default function Profile() {
-  const { user, role } = useAuthStore()
+  const { user } = useAuthStore()
   const [userData, setUserData] = useState(null)
   const [loading, setLoading] = useState(true)
   
@@ -22,9 +22,10 @@ export default function Profile() {
     if (user) {
       fetchProfile()
     }
-  }, [user])
+  }, [user, fetchProfile])
 
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
+    if (!user?.id) return
     setLoading(true)
     try {
       // Get detailed user data
@@ -44,7 +45,7 @@ export default function Profile() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [user?.id])
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault()

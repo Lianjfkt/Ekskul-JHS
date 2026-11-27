@@ -1,22 +1,8 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { supabase } from '../../lib/supabaseClient'
-import { enrichGradeStats } from '../../utils/gradeUtils'
+import { enrichGradeStats, sortGradesChronologically } from '../../utils/gradeUtils'
 import { X, History, TrendingUp, ShieldAlert, Clock, User, Calendar, Filter } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-
-const SEMESTER_ORDER = {
-  'Pertengahan Semester Ganjil': 1,
-  'Akhir Semester Ganjil': 2,
-  'Pertengahan Semester Genap': 3,
-  'Akhir Semester Genap': 4,
-}
-
-function sortGradesChronologically(grades) {
-  return [...grades].sort((a, b) => {
-    if (a.academic_year !== b.academic_year) return a.academic_year.localeCompare(b.academic_year)
-    return (SEMESTER_ORDER[a.semester] || 0) - (SEMESTER_ORDER[b.semester] || 0)
-  })
-}
 
 export default function StudentFullGradeHistoryModal({
   isOpen,
@@ -34,7 +20,7 @@ export default function StudentFullGradeHistoryModal({
     if (isOpen && student?.id) {
       loadStudentData()
     }
-  }, [isOpen, student?.id])
+  }, [isOpen, student?.id, loadStudentData])
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -46,7 +32,8 @@ export default function StudentFullGradeHistoryModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
 
-  const loadStudentData = async () => {
+  const loadStudentData = useCallback(async () => {
+    if (!student?.id) return
     setLoading(true)
     setErrorMsg('')
     try {
@@ -84,7 +71,7 @@ export default function StudentFullGradeHistoryModal({
     } finally {
       setLoading(false)
     }
-  }
+  }, [student?.id])
 
   // Unique list of ekskuls for filter
   const ekskulList = useMemo(() => {
