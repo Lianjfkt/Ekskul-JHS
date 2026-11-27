@@ -3,7 +3,6 @@ import { Outlet } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Navbar from './Navbar'
 import BottomNavigation from './BottomNavigation'
-import { useAuthStore } from '../../stores/authStore'
 
 export default function DashboardLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -13,8 +12,6 @@ export default function DashboardLayout() {
     }
     return false
   })
-
-  const { role } = useAuthStore()
 
   const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen)
 

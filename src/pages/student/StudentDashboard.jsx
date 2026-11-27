@@ -3,13 +3,12 @@ import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../stores/authStore'
 import { useStudentProfile } from '../../hooks/useStudentProfile'
 import { supabase } from '../../lib/supabaseClient'
-import { Progress } from '@/components/ui/progress'
 import AnnouncementBanner from '../../components/shared/AnnouncementBanner'
 import { evaluateAttendanceRisk, isSessionApplicableToStudent } from '../../utils/attendanceRiskEngine'
 import { enrichGradeStats } from '../../utils/gradeUtils'
 import { 
   Waves, CalendarDays, Clock, ChevronRight, 
-  TrendingUp, AlertCircle, CheckCircle2, Loader2,
+  TrendingUp, AlertCircle, CheckCircle2,
   Award, Star
 } from 'lucide-react'
 import CoachEvaluationModal from '../../components/student/CoachEvaluationModal'
@@ -75,6 +74,7 @@ export default function StudentDashboard() {
     } else {
       setLoading(false)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studentId, profile])
 
   const fetchDashboardData = async () => {
@@ -493,7 +493,6 @@ export default function StudentDashboard() {
  {upcomingSessions.map(session => {
  const date = new Date(session.session_date)
  const dayName = date.toLocaleDateString('id-ID', { weekday: 'long' })
- const dateStr = date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
  return (
  <div key={session.id} className="flex items-center gap-4 p-4 hover:bg-pixel-navy/30 transition-colors">
  <div className="w-10 h-10 rounded-none bg-pixel-purple/30 border-2 border-pixel-purple flex flex-col items-center justify-center shrink-0">

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../stores/authStore'
 import { useAttendanceSummary } from '../../hooks/useAttendanceSummary'
 import { supabase } from '../../lib/supabaseClient'
@@ -52,6 +52,7 @@ export default function StudentExtracurricularDetail() {
  useEffect(() => {
  if (ekskulId) fetchEkskul()
  if (ekskulId && studentId) fetchGrades()
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [ekskulId, studentId])
 
  const fetchEkskul = async () => {

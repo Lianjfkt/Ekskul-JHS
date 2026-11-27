@@ -18,7 +18,6 @@ import {
  Loader2, 
  TrendingUp, 
  Activity, 
- GraduationCap, 
  Users, 
  Download,
  CheckCircle,
@@ -236,7 +235,7 @@ async function exportAttendanceToPDF(rows, filters = {}) {
  doc.save(`laporan_kehadiran_siswa_${now.replace(/ /g,'_')}.pdf`)
 }
 
-async function exportWarningsToPDF(rows, filters = {}) {
+async function exportWarningsToPDF(rows) {
  const { default: jsPDF } = await import('jspdf')
  const { default: autoTable } = await import('jspdf-autotable')
 
@@ -852,6 +851,7 @@ export default function RecapManagement() {
   } else {
    setSelectedSessionId('')
   }
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [availableEkskulSessions])
 
  // Active selected session object
@@ -1453,7 +1453,7 @@ export default function RecapManagement() {
   let periodTitle = ''
   if (parts.length === 2) {
    const [s, e] = parts
-   const [sy, sm] = s.split('-')
+   const [, sm] = s.split('-')
    const [ey, em] = e.split('-')
    const startM = monthsIndo[parseInt(sm, 10) - 1].toUpperCase()
    const endM = monthsIndo[parseInt(em, 10) - 1].toUpperCase()

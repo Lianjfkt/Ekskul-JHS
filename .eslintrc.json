@@ -28,7 +28,7 @@
       { "allowConstantExport": true }
     ],
     "react/prop-types": "off",
-    "no-unused-vars": "warn",
+    "no-unused-vars": ["warn", { "vars": "all", "args": "after-used", "varsIgnorePattern": "^_", "argsIgnorePattern": "^_" }],
     "react/no-unescaped-entities": "off"
   }
 }

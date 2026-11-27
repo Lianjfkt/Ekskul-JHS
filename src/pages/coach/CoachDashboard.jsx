@@ -47,6 +47,7 @@ export default function CoachDashboard() {
  if (user) {
  fetchCoachData()
  }
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [user])
 
   const fetchCoachData = async () => {

@@ -86,6 +86,7 @@ export default function ParentDashboard() {
  setUpcomingSessions([])
  setWarnings([])
  }
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [studentId, selectedChild])
 
  const fetchDashboardData = async () => {

@@ -29,6 +29,7 @@ export default function ParentExtracurriculars() {
  } else {
  setEnrollments([])
  }
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [studentId])
 
  const fetchEnrollments = async () => {

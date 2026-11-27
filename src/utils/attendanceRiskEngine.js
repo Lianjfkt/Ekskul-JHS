@@ -118,10 +118,8 @@ export function calculateMaxHistoricalConsecutiveAlpha(studentAtts) {
  * @returns {Object} Hasil evaluasi risiko lengkap
  */
 export function evaluateAttendanceRisk({
-  student,
   ekskul,
-  studentAtts = [],
-  validSessions = []
+  studentAtts = []
 }) {
   const hadir = studentAtts.filter(a => a.status === 'hadir').length
   const izin = studentAtts.filter(a => a.status === 'izin').length
@@ -255,7 +253,6 @@ export function evaluateAttendanceRisk({
       }
     } else if (isWarningStreak || isWarningTotalAlpha || isWarningPercentage) {
       warningLevel = 'PERINGATAN'
-      warningLabel = 'PERINGATAN'
       actionRecommendation = 'Konfirmasi Keaktifan Siswa oleh Wali Kelas & Pelatih.'
 
       if (isWarningStreak) {
@@ -283,7 +280,7 @@ export function evaluateAttendanceRisk({
 
   return {
     warningLevel,
-    warningLabel: warningLevel || 'AMAN',
+    warningLabel: warningLabel || warningLevel || 'AMAN',
     warningReasons,
     actionRecommendation,
     riskTags,

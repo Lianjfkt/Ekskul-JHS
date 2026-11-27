@@ -24,6 +24,7 @@ export default function StudentAttendance() {
 
  useEffect(() => {
  if (studentId) fetchEnrollments()
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [studentId])
 
  const fetchEnrollments = async () => {

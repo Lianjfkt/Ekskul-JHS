@@ -2,13 +2,13 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { useAuthStore } from '../../stores/authStore'
 import { matchesClass } from '../../utils/classHelper'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { 
- ClipboardCheck, Calendar, ShieldAlert, Check, 
- Users, AlertCircle, Save, Info, Trophy, Search, X, CheckCheck
+ ShieldAlert, Check, 
+ Users, Save, Info, Search, X, CheckCheck
 } from 'lucide-react'
 import { toast } from '@/stores/toastStore'
 import { soundManager } from '@/utils/soundEffects'
@@ -54,6 +54,7 @@ export default function CoachAttendances() {
  if (user) {
  fetchEkskuls()
  }
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [user])
 
  // Fetch managed extracurriculars
@@ -116,6 +117,7 @@ export default function CoachAttendances() {
  setAttendanceSheet({})
  setSearchTerm('')
  }
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [selectedEkskul, selectedSession])
 
  const loadAttendanceData = async (ekskulId, sessionId) => {

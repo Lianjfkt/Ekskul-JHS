@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabaseClient'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { 
   ShieldAlert, AlertTriangle, CheckCircle, Search, 
@@ -25,7 +25,7 @@ export default function ComplianceManagement() {
 
   // Raw data state
   const [students, setStudents] = useState([])
-  const [extracurriculars, setExtracurriculars] = useState([])
+  const [_extracurriculars, setExtracurriculars] = useState([])
   const [enrollments, setEnrollments] = useState([])
   const [sessions, setSessions] = useState([])
   const [attendances, setAttendances] = useState([])
@@ -313,7 +313,7 @@ export default function ComplianceManagement() {
     })
 
     return { conflicts, lowAttendance, consecutiveAbsences, missingMandatory, lowAttitude }
-  }, [loading, students, extracurriculars, enrollments, sessions, attendances, grades, specialParticipants])
+  }, [loading, students, enrollments, sessions, attendances, grades, specialParticipants])
 
   // --- Filtering ---
   const getFilteredData = () => {

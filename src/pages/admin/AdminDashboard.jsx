@@ -11,12 +11,12 @@ import { announcementService } from '../../utils/announcementService'
 import { auditLogService } from '../../utils/auditLogService'
 import { 
   GraduationCap, Activity, UserCheck, BookOpen, 
-  ArrowRight, Plus, Upload, Users as UsersIcon, Clock,
-  Megaphone, ShieldAlert, Trash2, Eye, EyeOff, Search,
+  ArrowRight, Users as UsersIcon, Clock,
+  ShieldAlert, Trash2, Eye, EyeOff, Search,
   AlertCircle, CheckCircle2, XCircle, RefreshCw, UserX, BarChart as BarChartIcon, Bell
 } from 'lucide-react'
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts'
 import { useQuery } from '@tanstack/react-query'
 import { jsPDF } from 'jspdf'

@@ -16,7 +16,7 @@ export function useAttendanceSummary(studentId, extracurricularId) {
     isAtRisk: false
   })
   const [attendances, setAttendances] = useState([])
-  const [risk, setRisk] = useState(null)
+  const [, setRisk] = useState(null)
   const [loading, setLoading] = useState(true)
 
   const fetchAttendance = useCallback(async () => {
