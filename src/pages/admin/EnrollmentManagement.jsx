@@ -1,16 +1,21 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { 
- Search, Plus, Trash2, BookOpen, GraduationCap, 
- X, Check, ShieldAlert, Calendar, Award, Upload
+import {
+  Plus, Trash2, BookOpen, GraduationCap,
+  X, Check, ShieldAlert, Calendar, Award, Upload
 } from 'lucide-react'
 import ImportCSVModal from '../../components/import/ImportCSVModal'
 import { auditLogService } from '../../utils/auditLogService'
 import { useAuthStore } from '../../stores/authStore'
+import { SmartToolbar } from '@/components/ui/SmartToolbar'
+import { InlineEditCell } from '@/components/ui/InlineEditCell'
+import { StickyTable } from '@/components/ui/StickyTable'
+import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
+import { useRowSelection } from '@/hooks/useRowSelection'
 
 export default function EnrollmentManagement() {
  const { user } = useAuthStore()
@@ -22,9 +27,11 @@ export default function EnrollmentManagement() {
  // Tab State ('aktif' / 'pending')
  const [activeTab, setActiveTab] = useState('aktif')
 
- // Filter States
- const [filterEkskul, setFilterEkskul] = useState('')
- const [filterSemester, setFilterSemester] = useState('')
+  // Filter States
+  const [filterEkskul, setFilterEkskul] = useState('')
+  const [filterSemester, setFilterSemester] = useState('')
+  const [filterStatus, setFilterStatus] = useState('')
+  const [bulkProcessing, setBulkProcessing] = useState(false)
 
  // Data States
  const [enrollments, setEnrollments] = useState([])
@@ -240,7 +247,101 @@ export default function EnrollmentManagement() {
  }
  }
 
- // Filter Autocomplete Siswa di Form
+  const handleInlineUpdate = async (id, field, newValue) => {
+    setErrorMsg('')
+    try {
+      const current = enrollments.find((e) => e.id === id)
+      const { error } = await supabase
+        .from('enrollments')
+        .update({ [field]: newValue })
+        .eq('id', id)
+      if (error) throw error
+
+      await auditLogService.logEvent(
+        user?.id,
+        user?.email,
+        'UPDATE_ENROLLMENT',
+        `Mengubah ${field} pendaftaran ${current?.student?.full_name || id} menjadi ${newValue}`,
+        {
+          targetTable: 'enrollments',
+          targetId: id,
+          beforeState: { [field]: current?.[field] },
+          afterState: { [field]: newValue },
+        }
+      )
+
+      setEnrollments((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, [field]: newValue } : item))
+      )
+      setSuccessMsg('Perubahan berhasil disimpan.')
+    } catch (err) {
+      setErrorMsg(err.message)
+      throw err
+    }
+  }
+
+  const handleBulkStatusChange = async (newStatus) => {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    setBulkProcessing(true)
+    setErrorMsg('')
+    try {
+      const { error } = await supabase
+        .from('enrollments')
+        .update({ status: newStatus })
+        .in('id', ids)
+      if (error) throw error
+
+      await auditLogService.logEvent(
+        user?.id,
+        user?.email,
+        'BULK_UPDATE_ENROLLMENT',
+        `Mengubah status ${ids.length} pendaftaran menjadi ${newStatus}`,
+        { targetTable: 'enrollments', targetId: ids.join(','), afterState: { status: newStatus, count: ids.length } }
+      )
+
+      setSuccessMsg(`${ids.length} pendaftaran berhasil diubah menjadi ${newStatus}.`)
+      clearSelection()
+      fetchData()
+    } catch (err) {
+      setErrorMsg(err.message)
+    } finally {
+      setBulkProcessing(false)
+    }
+  }
+
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    if (!confirm(`Apakah Anda yakin ingin menghapus/menolak ${ids.length} data pendaftaran terpilih?`)) return
+    setBulkProcessing(true)
+    setErrorMsg('')
+    try {
+      const { error } = await supabase
+        .from('enrollments')
+        .delete()
+        .in('id', ids)
+      if (error) throw error
+
+      await auditLogService.logEvent(
+        user?.id,
+        user?.email,
+        'BULK_DELETE_ENROLLMENT',
+        `Menghapus ${ids.length} pendaftaran terpilih`,
+        { targetTable: 'enrollments', targetId: ids.join(',') }
+      )
+
+      setSuccessMsg(`${ids.length} pendaftaran berhasil dihapus.`)
+      clearSelection()
+      fetchData()
+    } catch (err) {
+      setErrorMsg(err.message)
+    } finally {
+      setBulkProcessing(false)
+    }
+  }
+
+  // Filter Autocomplete Siswa di Form
  const filteredFormStudents = formStudentSearch.trim() === ''
  ? []
  : students.filter(s => 
@@ -254,22 +355,80 @@ export default function EnrollmentManagement() {
  setShowStudentDropdown(false)
  }
 
- // Filter List Pendaftaran
- const filteredEnrollments = enrollments.filter(en => {
- // Filter berdasarkan tab aktif
- if (activeTab === 'aktif' && en.status === 'pending') return false
- if (activeTab === 'pending' && en.status !== 'pending') return false
+  // Filter List Pendaftaran
+  const filteredEnrollments = useMemo(() => {
+    return enrollments.filter((en) => {
+      if (activeTab === 'aktif' && en.status === 'pending') return false
+      if (activeTab === 'pending' && en.status !== 'pending') return false
 
- const matchSearch = 
- en.student?.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
- en.student?.nis.includes(searchQuery) ||
- en.extracurricular?.name.toLowerCase().includes(searchQuery.toLowerCase())
- 
- const matchEkskul = filterEkskul === '' || en.extracurricular_id === filterEkskul
- const matchSemester = filterSemester === '' || en.semester === filterSemester
+      const q = searchQuery.toLowerCase()
+      const matchSearch =
+        !q ||
+        en.student?.full_name?.toLowerCase().includes(q) ||
+        en.student?.nis?.includes(searchQuery) ||
+        en.extracurricular?.name?.toLowerCase().includes(q)
 
- return matchSearch && matchEkskul && matchSemester
- })
+      const matchEkskul = filterEkskul === '' || en.extracurricular_id === filterEkskul
+      const matchSemester = filterSemester === '' || en.semester === filterSemester
+      const matchStatus = activeTab !== 'aktif' || filterStatus === '' || en.status === filterStatus
+
+      return matchSearch && matchEkskul && matchSemester && matchStatus
+    })
+  }, [enrollments, activeTab, searchQuery, filterEkskul, filterSemester, filterStatus])
+
+  const tabTotalCount = useMemo(
+    () =>
+      enrollments.filter((en) =>
+        activeTab === 'aktif' ? en.status !== 'pending' : en.status === 'pending'
+      ).length,
+    [enrollments, activeTab]
+  )
+
+  const {
+    visibleItems: visibleEnrollments,
+    visibleCount,
+    totalCount,
+    hasMore,
+    loadMore,
+    showAll,
+    sentinelRef,
+  } = useInfiniteScroll(filteredEnrollments, {
+    pageSize: 30,
+    resetDeps: [activeTab, searchQuery, filterEkskul, filterSemester, filterStatus],
+  })
+
+  const {
+    selectedIds,
+    selectedCount,
+    isAllSelected,
+    toggleRow,
+    toggleAll,
+    clearSelection,
+    isSelected,
+  } = useRowSelection(filteredEnrollments, (e) => e.id, [activeTab, searchQuery, filterEkskul, filterSemester, filterStatus])
+
+  const activeFilters = useMemo(() => {
+    const chips = []
+    if (filterEkskul) {
+      const name = extracurriculars.find((e) => e.id === filterEkskul)?.name || filterEkskul
+      chips.push({ key: 'ekskul', label: 'Ekskul', value: name, onRemove: () => setFilterEkskul('') })
+    }
+    if (filterSemester) {
+      chips.push({ key: 'semester', label: 'Semester', value: filterSemester, onRemove: () => setFilterSemester('') })
+    }
+    if (activeTab === 'aktif' && filterStatus) {
+      const labels = { active: 'Aktif', inactive: 'Non-aktif', completed: 'Selesai' }
+      chips.push({ key: 'status', label: 'Status', value: labels[filterStatus] || filterStatus, onRemove: () => setFilterStatus('') })
+    }
+    return chips
+  }, [filterEkskul, filterSemester, filterStatus, activeTab, extracurriculars])
+
+  const handleResetFilters = () => {
+    setSearchQuery('')
+    setFilterEkskul('')
+    setFilterSemester('')
+    setFilterStatus('')
+  }
 
  // Hitung jumlah pending approvals
  const pendingCount = enrollments.filter(en => en.status === 'pending').length
@@ -337,154 +496,293 @@ export default function EnrollmentManagement() {
  </button>
  </div>
 
- {/* Filter and Search Bar */}
- <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
- {/* Search */}
- <div className="relative md:col-span-2">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-pixel-lavender w-5 h-5" />
- <Input
- type="text"
- placeholder="Cari pendaftaran berdasarkan nama siswa, NIS, atau ekskul..."
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- className="pl-10 h-11 bg-pixel-panel border-pixel-gray focus-visible:ring-primary rounded-none"
- />
- </div>
+      {/* Smart Toolbar (Search, Filters, Chips, Bulk Action Bar) */}
+      <SmartToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari nama siswa, NIS, atau ekstrakurikuler..."
+        totalCount={tabTotalCount}
+        filteredCount={filteredEnrollments.length}
+        activeFilters={activeFilters}
+        onResetFilters={handleResetFilters}
+        selectedCount={selectedCount}
+        onClearSelection={clearSelection}
+        filters={
+          <>
+            <select
+              aria-label="Filter Ekstrakurikuler"
+              value={filterEkskul}
+              onChange={(e) => setFilterEkskul(e.target.value)}
+              className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Semua Ekskul</option>
+              {extracurriculars.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter Semester"
+              value={filterSemester}
+              onChange={(e) => setFilterSemester(e.target.value)}
+              className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Semua Semester</option>
+              <option value="Ganjil">Semester Ganjil</option>
+              <option value="Genap">Semester Genap</option>
+            </select>
+            {activeTab === 'aktif' && (
+              <select
+                aria-label="Filter Status"
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="">Semua Status</option>
+                <option value="active">Aktif</option>
+                <option value="inactive">Non-aktif</option>
+                <option value="completed">Selesai</option>
+              </select>
+            )}
+          </>
+        }
+        bulkActions={
+          activeTab === 'pending' ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                disabled={bulkProcessing}
+                onClick={() => handleBulkStatusChange('active')}
+                className="h-8 bg-pixel-green text-pixel-black hover:bg-pixel-green/90 font-retro text-base gap-1.5"
+              >
+                <Check className="w-4 h-4" /> Setujui ({selectedCount})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkProcessing}
+                onClick={handleBulkDelete}
+                className="h-8 border-pixel-red text-pixel-red hover:bg-pixel-red/15 font-retro text-base gap-1.5"
+              >
+                <Trash2 className="w-4 h-4" /> Tolak ({selectedCount})
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkProcessing}
+                onClick={() => handleBulkStatusChange('active')}
+                className="h-8 border-pixel-green/60 text-pixel-green hover:bg-pixel-green/15 font-retro text-base"
+              >
+                Set Aktif
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkProcessing}
+                onClick={() => handleBulkStatusChange('inactive')}
+                className="h-8 border-pixel-orange/60 text-pixel-orange hover:bg-pixel-orange/15 font-retro text-base"
+              >
+                Set Non-aktif
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkProcessing}
+                onClick={() => handleBulkStatusChange('completed')}
+                className="h-8 border-pixel-blue/60 text-pixel-blue hover:bg-pixel-blue/15 font-retro text-base"
+              >
+                Set Selesai
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkProcessing}
+                onClick={handleBulkDelete}
+                className="h-8 border-pixel-red text-pixel-red hover:bg-pixel-red/15 font-retro text-base gap-1"
+              >
+                <Trash2 className="w-4 h-4" /> Hapus ({selectedCount})
+              </Button>
+            </>
+          )
+        }
+      />
 
- {/* Filter Ekskul */}
- <div className="relative">
- <select
- value={filterEkskul}
- onChange={(e) => setFilterEkskul(e.target.value)}
- className="flex h-11 w-full rounded-none border border-input bg-pixel-panel px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- <option value="">Semua Ekskul</option>
- {extracurriculars.map(e => (
- <option key={e.id} value={e.id}>{e.name}</option>
- ))}
- </select>
- </div>
+      {/* Enrollments Table with Sticky Header & Infinite Scroll */}
+      <Card className="border-pixel-gray/30 shadow-pixel-sm overflow-hidden bg-pixel-panel">
+        <CardContent className="p-0">
+          <StickyTable
+            loading={loading}
+            loadingText="Memuat data pendaftaran..."
+            visibleCount={visibleCount}
+            totalCount={totalCount}
+            hasMore={hasMore}
+            onLoadMore={loadMore}
+            onShowAll={showAll}
+            sentinelRef={sentinelRef}
+          >
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                <tr className="border-b border-pixel-gray/40 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                  <th className="px-4 py-3.5 w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Pilih semua pendaftaran"
+                      checked={isAllSelected}
+                      onChange={toggleAll}
+                      className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                    />
+                  </th>
+                  <th className="px-4 py-3.5">Siswa</th>
+                  <th className="px-4 py-3.5">Kelas</th>
+                  {activeTab === 'pending' && <th className="px-4 py-3.5">No. Telp</th>}
+                  <th className="px-4 py-3.5">Ekstrakurikuler</th>
+                  <th className="px-4 py-3.5">Semester</th>
+                  <th className="px-4 py-3.5">Tahun Ajaran</th>
+                  {activeTab === 'aktif' && <th className="px-4 py-3.5">Status</th>}
+                  <th className="px-4 py-3.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
+                {visibleEnrollments.length === 0 ? (
+                  <tr>
+                    <td colSpan={activeTab === 'pending' ? 8 : 8} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                      Tidak ada pendaftaran ditemukan.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleEnrollments.map((en) => {
+                    const checked = isSelected(en.id)
+                    let statusStyle = 'bg-pixel-navy text-pixel-peach border-pixel-gray/50'
+                    if (en.status === 'active') statusStyle = 'bg-pixel-green/15 text-pixel-green border-pixel-green/50 font-bold'
+                    if (en.status === 'inactive') statusStyle = 'bg-pixel-orange/15 text-pixel-orange border-pixel-orange/50'
+                    if (en.status === 'completed') statusStyle = 'bg-pixel-blue/15 text-pixel-blue border-pixel-blue/50 font-bold'
 
- {/* Filter Semester */}
- <div>
- <select
- value={filterSemester}
- onChange={(e) => setFilterSemester(e.target.value)}
- className="flex h-11 w-full rounded-none border border-input bg-pixel-panel px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- <option value="">Semua Semester</option>
- <option value="Ganjil">Semester Ganjil</option>
- <option value="Genap">Semester Genap</option>
- </select>
- </div>
- </div>
-
- {/* Enrollments Table */}
- <Card className="border-pixel-gray/30 shadow-pixel-sm overflow-hidden bg-pixel-panel">
- <CardContent className="p-0">
- {loading ? (
- <div className="p-8 text-center text-pixel-lavender">Memuat data pendaftaran...</div>
- ) : (
- <div>
- <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
- <th className="px-6 py-4">NIS</th>
- <th className="px-6 py-4">Nama Siswa</th>
- <th className="px-6 py-4">Kelas</th>
- {activeTab === 'pending' && <th className="px-6 py-4">No. Telp</th>}
- <th className="px-6 py-4">Ekstrakurikuler</th>
- <th className="px-6 py-4">Semester</th>
- <th className="px-6 py-4">Tahun Ajaran</th>
- {activeTab === 'aktif' && <th className="px-6 py-4">Status</th>}
- <th className="px-6 py-4 text-right">Aksi</th>
- </tr>
- </thead>
- <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
- {filteredEnrollments.length === 0 ? (
- <tr>
- <td colSpan={activeTab === 'pending' ? 8 : 8} className="px-6 py-8 text-center text-pixel-lavender">
- Tidak ada pendaftaran ditemukan.
- </td>
- </tr>
- ) : (
- filteredEnrollments.map(en => {
- let statusStyle = 'bg-slate-100 text-pixel-peach'
- if (en.status === 'active') statusStyle = 'bg-emerald-100 text-pixel-green font-bold'
- if (en.status === 'inactive') statusStyle = 'bg-amber-100 text-amber-700'
- if (en.status === 'completed') statusStyle = 'bg-blue-100 text-blue-700 font-bold'
-
- return (
- <tr key={en.id} className="hover:bg-pixel-navy/55">
- <td className="px-6 py-4 font-mono text-pixel-peach">{en.student?.nis}</td>
- <td className="px-6 py-4 font-medium text-pixel-white">{en.student?.full_name}</td>
- <td className="px-6 py-4">
- <span className="px-2.5 py-1 font-retro text-base bg-slate-100 text-pixel-black rounded-none">{en.student?.class}</span>
- </td>
- {activeTab === 'pending' && (
- <td className="px-6 py-4 text-pixel-lavender font-mono text-xs">{en.student?.phone || '-'}</td>
- )}
- <td className="px-6 py-4 font-bold text-slate-950 flex items-center gap-1.5 mt-2.5">
- <Award className="w-4 h-4 text-primary" />
- {en.extracurricular?.name}
- </td>
- <td className="px-6 py-4">{en.semester}</td>
- <td className="px-6 py-4 text-pixel-lavender font-mono text-xs">{en.academic_year}</td>
- {activeTab === 'aktif' && (
- <td className="px-6 py-4">
- <select
- value={en.status}
- onChange={(e) => handleStatusChange(en.id, e.target.value)}
- className={`px-2.5 py-1 rounded-none font-retro text-base border-0 cursor-pointer focus:ring-2 focus:ring-primary ${statusStyle}`}
- >
- <option value="active" className="bg-pixel-panel text-pixel-white">Aktif</option>
- <option value="inactive" className="bg-pixel-panel text-pixel-white">Non-aktif</option>
- <option value="completed" className="bg-pixel-panel text-pixel-white">Selesai</option>
- </select>
- </td>
- )}
- <td className="px-6 py-4 text-right">
- {activeTab === 'aktif' ? (
- <Button onClick={() => handleDelete(en.id)} variant="ghost" size="icon" className="h-8 w-8 text-pixel-red hover:bg-pixel-red/10 hover:text-pixel-red">
- <Trash2 className="w-4 h-4" />
- </Button>
- ) : (
- <div className="flex justify-end gap-2">
- <Button 
- onClick={() => handleStatusChange(en.id, 'active')}
- size="sm"
- className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1 h-8 text-xs"
- >
- <Check className="w-3.5 h-3.5" /> Setujui
- </Button>
- <Button 
- onClick={() => handleDelete(en.id)}
- variant="outline"
- size="sm"
- className="text-pixel-red border-destructive/20 hover:bg-pixel-red/10 gap-1 h-8 text-xs"
- >
- <X className="w-3.5 h-3.5" /> Tolak
- </Button>
- </div>
- )}
- </td>
- </tr>
- )
- })
- )}
- </tbody>
- </table>
- </div>
- </div>
- )}
- </CardContent>
- </Card>
+                    return (
+                      <tr
+                        key={en.id}
+                        className={`transition-colors ${
+                          checked ? 'bg-pixel-blue/10 hover:bg-pixel-blue/15' : 'hover:bg-pixel-navy/55'
+                        }`}
+                      >
+                        <td className="px-4 py-3.5">
+                          <input
+                            type="checkbox"
+                            aria-label={`Pilih ${en.student?.full_name}`}
+                            checked={checked}
+                            onChange={() => toggleRow(en.id)}
+                            className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                          />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-pixel-white text-base leading-tight">
+                            {en.student?.full_name}
+                          </div>
+                          <div className="font-mono text-xs text-pixel-lavender mt-0.5">
+                            NIS: {en.student?.nis}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="inline-block px-2.5 py-0.5 font-retro text-base bg-pixel-navy border border-pixel-gray/50 text-pixel-peach">
+                            {en.student?.class || '-'}
+                          </span>
+                        </td>
+                        {activeTab === 'pending' && (
+                          <td className="px-4 py-3.5 text-pixel-lavender font-mono text-xs">
+                            {en.student?.phone || '-'}
+                          </td>
+                        )}
+                        <td className="px-4 py-3.5">
+                          <div className="inline-flex items-center gap-1.5 font-semibold text-pixel-white">
+                            <Award className="w-4 h-4 text-pixel-yellow shrink-0" />
+                            <span>{en.extracurricular?.name}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <InlineEditCell
+                            value={en.semester}
+                            type="select"
+                            ariaLabel="Edit semester"
+                            options={[
+                              { value: 'Ganjil', label: 'Ganjil' },
+                              { value: 'Genap', label: 'Genap' },
+                            ]}
+                            onSave={(val) => handleInlineUpdate(en.id, 'semester', val)}
+                            displayClassName="font-retro text-base text-pixel-white"
+                          />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <InlineEditCell
+                            value={en.academic_year}
+                            type="text"
+                            ariaLabel="Edit tahun ajaran"
+                            onSave={(val) => handleInlineUpdate(en.id, 'academic_year', val)}
+                            displayClassName="font-mono text-xs text-pixel-lavender"
+                          />
+                        </td>
+                        {activeTab === 'aktif' && (
+                          <td className="px-4 py-3.5">
+                            <select
+                              aria-label={`Ubah status ${en.student?.full_name}`}
+                              value={en.status}
+                              onChange={(e) => handleStatusChange(en.id, e.target.value)}
+                              className={`px-2.5 py-1 rounded-none font-retro text-base border cursor-pointer focus:ring-2 focus:ring-primary ${statusStyle}`}
+                            >
+                              <option value="active" className="bg-pixel-panel text-pixel-white">Aktif</option>
+                              <option value="inactive" className="bg-pixel-panel text-pixel-white">Non-aktif</option>
+                              <option value="completed" className="bg-pixel-panel text-pixel-white">Selesai</option>
+                            </select>
+                          </td>
+                        )}
+                        <td className="px-4 py-3.5 text-right">
+                          {activeTab === 'aktif' ? (
+                            <Button
+                              onClick={() => handleDelete(en.id)}
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Hapus pendaftaran ${en.student?.full_name}`}
+                              className="h-8 w-8 text-pixel-red hover:bg-pixel-red/15 hover:text-pixel-red"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          ) : (
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                onClick={() => handleStatusChange(en.id, 'active')}
+                                size="sm"
+                                className="bg-pixel-green text-pixel-black hover:bg-pixel-green/90 gap-1 h-8 text-xs font-bold"
+                              >
+                                <Check className="w-3.5 h-3.5" /> Setujui
+                              </Button>
+                              <Button
+                                onClick={() => handleDelete(en.id)}
+                                variant="outline"
+                                size="sm"
+                                className="text-pixel-red border-pixel-red/40 hover:bg-pixel-red/15 gap-1 h-8 text-xs"
+                              >
+                                <X className="w-3.5 h-3.5" /> Tolak
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </StickyTable>
+        </CardContent>
+      </Card>
 
  {/* --- MODAL DAFTARKAN SISWA --- */}
  {isModalOpen && (

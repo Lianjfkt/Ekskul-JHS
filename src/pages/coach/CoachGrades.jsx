@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { useAuthStore } from '../../stores/authStore'
 import { matchesClass } from '../../utils/classHelper'
@@ -6,12 +6,16 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { 
- ShieldAlert, Check, Users, Save, Info
+import {
+  ShieldAlert, Check, Users, Save, Info, Sparkles, Eraser
 } from 'lucide-react'
 import { toast } from '@/stores/toastStore'
 import { soundManager } from '@/utils/soundEffects'
 import XpFloat from '@/components/ui/XpFloat'
+import { SmartToolbar } from '@/components/ui/SmartToolbar'
+import { StickyTable } from '@/components/ui/StickyTable'
+import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
+import { useRowSelection } from '@/hooks/useRowSelection'
 
 // Auto-hitung tahun ajaran: Juli-Des = tahun ajaran baru, Jan-Jun = tahun ajaran lama
 // Didefinisikan di luar komponen agar tidak dibuat ulang setiap render.
@@ -38,8 +42,14 @@ export default function CoachGrades() {
  // Data States
  const [students, setStudents] = useState([])
  
- // Grades sheet state: { [studentId]: { attitude_score: '', skill_score: '', activity_score: '', notes: '' } }
- const [gradesSheet, setGradesSheet] = useState({})
+  // Grades sheet state: { [studentId]: { attitude_score: '', skill_score: '', activity_score: '', notes: '' } }
+  const [gradesSheet, setGradesSheet] = useState({})
+
+  // Smart Toolbar & Bulk Action states
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterClass, setFilterClass] = useState('')
+  const [filterGraded, setFilterGraded] = useState('') // '' | 'graded' | 'ungraded'
+  const [bulkScoreValue, setBulkScoreValue] = useState('')
 
  useEffect(() => {
  if (user) {
@@ -195,12 +205,135 @@ export default function CoachGrades() {
  }))
  }, [])
 
- const handleNotesChange = useCallback((studentId, notes) => {
- setGradesSheet(sheet => ({
- ...sheet,
- [studentId]: { ...sheet[studentId], notes }
- }))
- }, [])
+  const handleNotesChange = useCallback((studentId, notes) => {
+    setGradesSheet(sheet => ({
+      ...sheet,
+      [studentId]: { ...sheet[studentId], notes }
+    }))
+  }, [])
+
+  // Bulk grade helpers
+  const handleBulkSetScore = (field) => {
+    const num = parseInt(bulkScoreValue, 10)
+    if (isNaN(num) || num < 0 || num > 100) {
+      toast.warning('Masukkan nilai valid antara 0 - 100')
+      return
+    }
+    const ids = Array.from(selectedIds)
+    setGradesSheet((sheet) => {
+      const next = { ...sheet }
+      ids.forEach((id) => {
+        next[id] = { ...(next[id] || {}), [field]: num.toString() }
+      })
+      return next
+    })
+    toast.success(`Nilai diterapkan ke ${ids.length} siswa terpilih`)
+  }
+
+  const handleBulkFillFromAttendance = () => {
+    const ids = Array.from(selectedIds)
+    setGradesSheet((sheet) => {
+      const next = { ...sheet }
+      students.forEach((st) => {
+        if (ids.includes(st.id)) {
+          next[st.id] = {
+            ...(next[st.id] || {}),
+            activity_score: String(st.attendancePercentage ?? 0),
+          }
+        }
+      })
+      return next
+    })
+    toast.success(`Nilai aktivitas diisi dari absensi untuk ${ids.length} siswa`)
+  }
+
+  const handleBulkClearScores = () => {
+    const ids = Array.from(selectedIds)
+    setGradesSheet((sheet) => {
+      const next = { ...sheet }
+      ids.forEach((id) => {
+        next[id] = {
+          ...(next[id] || {}),
+          attitude_score: '',
+          skill_score: '',
+          activity_score: '',
+        }
+      })
+      return next
+    })
+    toast.info(`Nilai dikosongkan untuk ${ids.length} siswa`)
+  }
+
+  const availableClasses = useMemo(
+    () => Array.from(new Set(students.map((s) => s.class).filter(Boolean))).sort(),
+    [students]
+  )
+
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.toLowerCase()
+    return students.filter((st) => {
+      const matchSearch =
+        !q ||
+        st.full_name?.toLowerCase().includes(q) ||
+        st.nis?.includes(searchQuery) ||
+        st.class?.toLowerCase().includes(q)
+      const matchClass = !filterClass || st.class === filterClass
+
+      const gr = gradesSheet[st.id] || {}
+      const isGraded = Boolean(gr.attitude_score || gr.skill_score || gr.activity_score)
+      const matchGraded =
+        !filterGraded ||
+        (filterGraded === 'graded' && isGraded) ||
+        (filterGraded === 'ungraded' && !isGraded)
+
+      return matchSearch && matchClass && matchGraded
+    })
+  }, [students, searchQuery, filterClass, filterGraded, gradesSheet])
+
+  const {
+    visibleItems: visibleStudents,
+    visibleCount,
+    totalCount,
+    hasMore,
+    loadMore,
+    showAll,
+    sentinelRef,
+  } = useInfiniteScroll(filteredStudents, {
+    pageSize: 30,
+    resetDeps: [selectedEkskul, searchQuery, filterClass, filterGraded],
+  })
+
+  const {
+    selectedIds,
+    selectedCount,
+    isAllSelected,
+    toggleRow,
+    toggleAll,
+    clearSelection,
+    isSelected,
+  } = useRowSelection(filteredStudents, (s) => s.id, [selectedEkskul, searchQuery, filterClass, filterGraded])
+
+  const activeFilters = useMemo(() => {
+    const chips = []
+    if (filterClass) {
+      chips.push({ key: 'class', label: 'Kelas', value: filterClass, onRemove: () => setFilterClass('') })
+    }
+    if (filterGraded) {
+      chips.push({
+        key: 'graded',
+        label: 'Status',
+        value: filterGraded === 'graded' ? 'Sudah Dinilai' : 'Belum Dinilai',
+        onRemove: () => setFilterGraded(''),
+      })
+    }
+    return chips
+  }, [filterClass, filterGraded])
+
+  const handleResetFilters = () => {
+    setSearchQuery('')
+    setFilterClass('')
+    setFilterGraded('')
+  }
 
  const handleSaveGrades = async () => {
  if (!selectedEkskul) return
@@ -329,98 +462,256 @@ export default function CoachGrades() {
  </div>
  </div>
 
- {/* Grades Input Table */}
- {selectedEkskul ? (
- loading ? (
- <div className="p-8 text-center text-pixel-lavender font-medium">Memuat data nilai siswa...</div>
- ) : students.length === 0 ? (
- <div className="p-8 text-center text-pixel-lavender bg-pixel-panel rounded-none border border-pixel-gray/30 shadow-pixel-sm flex flex-col items-center gap-2">
- <Users className="w-10 h-10 text-pixel-peach" />
- <span>Belum ada siswa yang mendaftar di ekskul ini.</span>
- </div>
- ) : (
- <Card className="border-pixel-gray/30 shadow-pixel-sm bg-pixel-panel overflow-hidden">
- <CardContent className="p-0">
- {/* Mobile scroll hint */}
- <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
- <th className="px-6 py-4">Nama Siswa</th>
- <th className="px-6 py-4 w-12 text-center">Kelas</th>
- <th className="px-4 py-4 w-24 text-center">Absensi</th>
- <th className="px-4 py-4 w-28 text-center">Nilai Sikap</th>
- <th className="px-4 py-4 w-28 text-center">Nilai Keterampilan</th>
- <th className="px-4 py-4 w-28 text-center">Nilai Aktivitas</th>
- <th className="px-6 py-4 w-1/3">Catatan / Rekomendasi Pelatih</th>
- </tr>
- </thead>
- <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
- {students.map(student => {
- const studentGr = gradesSheet[student.id] || { attitude_score: '', skill_score: '', activity_score: '', notes: '' }
- return (
- <tr key={student.id} className="pixel-table-row hover:bg-pixel-navy/40">
- <td className="px-6 py-4 font-semibold text-pixel-white">
- <span className="block">{student.full_name}</span>
- <span className="text-xs text-pixel-lavender font-mono">NIS: {student.nis}</span>
- </td>
- <td className="px-6 py-4 text-center">
- <span className="px-2.5 py-1 font-retro text-base bg-slate-100 text-pixel-black rounded-none">{student.class}</span>
- </td>
- <td className="px-4 py-4 text-center font-bold font-mono text-pixel-peach">
- {student.attendancePercentage}%
- </td>
- <td className="px-4 py-4">
- <Input
- type="text"
- value={studentGr.attitude_score}
- onChange={(e) => handleScoreChange(student.id, 'attitude_score', e.target.value)}
- placeholder="0-100"
- className="text-center font-mono font-bold text-pixel-white"
- />
- </td>
- <td className="px-4 py-4">
- <Input
- type="text"
- value={studentGr.skill_score}
- onChange={(e) => handleScoreChange(student.id, 'skill_score', e.target.value)}
- placeholder="0-100"
- className="text-center font-mono font-bold text-pixel-white"
- />
- </td>
- <td className="px-4 py-4">
- <Input
- type="text"
- value={studentGr.activity_score}
- onChange={(e) => handleScoreChange(student.id, 'activity_score', e.target.value)}
- placeholder="0-100"
- className="text-center font-mono font-bold text-pixel-white"
- />
- </td>
- <td className="px-6 py-4">
- <Input
- type="text"
- placeholder="Rekomendasi / catatan perkembangan..."
- value={studentGr.notes}
- onChange={(e) => handleNotesChange(student.id, e.target.value)}
- className="w-full"
- />
- </td>
- </tr>
- )
- })}
- </tbody>
- </table>
- </div>
- </CardContent>
- </Card>
- )
- ) : (
+      {/* Grades Input Table */}
+      {selectedEkskul ? (
+        loading ? (
+          <div className="p-8 text-center text-pixel-lavender font-medium">Memuat data nilai siswa...</div>
+        ) : students.length === 0 ? (
+          <div className="p-8 text-center text-pixel-lavender bg-pixel-panel rounded-none border border-pixel-gray/30 shadow-pixel-sm flex flex-col items-center gap-2">
+            <Users className="w-10 h-10 text-pixel-peach" />
+            <span>Belum ada siswa yang mendaftar di ekskul ini.</span>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <SmartToolbar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="Cari siswa berdasarkan nama, NIS, atau kelas..."
+              totalCount={students.length}
+              filteredCount={filteredStudents.length}
+              activeFilters={activeFilters}
+              onResetFilters={handleResetFilters}
+              selectedCount={selectedCount}
+              onClearSelection={clearSelection}
+              filters={
+                <>
+                  <select
+                    aria-label="Filter Kelas"
+                    value={filterClass}
+                    onChange={(e) => setFilterClass(e.target.value)}
+                    className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Semua Kelas</option>
+                    {availableClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        Kelas {cls}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Filter Status Nilai"
+                    value={filterGraded}
+                    onChange={(e) => setFilterGraded(e.target.value)}
+                    className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Semua Status</option>
+                    <option value="ungraded">Belum Dinilai</option>
+                    <option value="graded">Sudah Dinilai</option>
+                  </select>
+                </>
+              }
+              bulkActions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    placeholder="Nilai (0-100)"
+                    value={bulkScoreValue}
+                    onChange={(e) => setBulkScoreValue(e.target.value)}
+                    className="h-8 w-28 rounded-none bg-pixel-panel border-pixel-gray/60 text-sm text-pixel-white"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleBulkSetScore('attitude_score')}
+                    className="h-8 border-pixel-blue/60 text-pixel-blue hover:bg-pixel-blue/15 font-retro text-sm"
+                  >
+                    Set Sikap
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleBulkSetScore('skill_score')}
+                    className="h-8 border-pixel-blue/60 text-pixel-blue hover:bg-pixel-blue/15 font-retro text-sm"
+                  >
+                    Set Keterampilan
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleBulkSetScore('activity_score')}
+                    className="h-8 border-pixel-blue/60 text-pixel-blue hover:bg-pixel-blue/15 font-retro text-sm"
+                  >
+                    Set Aktivitas
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleBulkFillFromAttendance}
+                    className="h-8 border-pixel-green/60 text-pixel-green hover:bg-pixel-green/15 font-retro text-sm gap-1"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> Aktivitas = Absensi
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleBulkClearScores}
+                    className="h-8 border-pixel-red/60 text-pixel-red hover:bg-pixel-red/15 font-retro text-sm gap-1"
+                  >
+                    <Eraser className="w-3.5 h-3.5" /> Kosongkan
+                  </Button>
+                </div>
+              }
+            />
+
+            <Card className="border-pixel-gray/30 shadow-pixel-sm bg-pixel-panel overflow-hidden">
+              <CardContent className="p-0">
+                <StickyTable
+                  loading={false}
+                  visibleCount={visibleCount}
+                  totalCount={totalCount}
+                  hasMore={hasMore}
+                  onLoadMore={loadMore}
+                  onShowAll={showAll}
+                  sentinelRef={sentinelRef}
+                >
+                  <table className="w-full text-left border-collapse">
+                    <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                      <tr className="border-b border-pixel-gray/40 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                        <th className="px-4 py-3.5 w-10">
+                          <input
+                            type="checkbox"
+                            aria-label="Pilih semua siswa"
+                            checked={isAllSelected}
+                            onChange={toggleAll}
+                            className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                          />
+                        </th>
+                        <th className="px-4 py-3.5">Nama Siswa</th>
+                        <th className="px-4 py-3.5 w-20 text-center">Kelas</th>
+                        <th className="px-4 py-3.5 w-24 text-center">Absensi</th>
+                        <th className="px-3 py-3.5 w-28 text-center">Sikap</th>
+                        <th className="px-3 py-3.5 w-28 text-center">Keterampilan</th>
+                        <th className="px-3 py-3.5 w-28 text-center">Aktivitas</th>
+                        <th className="px-4 py-3.5 w-1/3">Catatan / Rekomendasi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
+                      {visibleStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                            Tidak ada siswa yang sesuai filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        visibleStudents.map((student) => {
+                          const studentGr = gradesSheet[student.id] || {
+                            attitude_score: '',
+                            skill_score: '',
+                            activity_score: '',
+                            notes: '',
+                          }
+                          const checked = isSelected(student.id)
+                          const pct = student.attendancePercentage ?? 0
+                          const pctBadge =
+                            pct >= 80
+                              ? 'bg-pixel-green/15 text-pixel-green border-pixel-green/40'
+                              : pct >= 50
+                                ? 'bg-pixel-yellow/15 text-pixel-yellow border-pixel-yellow/40'
+                                : 'bg-pixel-red/15 text-pixel-red border-pixel-red/40'
+
+                          return (
+                            <tr
+                              key={student.id}
+                              className={`transition-colors ${
+                                checked ? 'bg-pixel-blue/10 hover:bg-pixel-blue/15' : 'hover:bg-pixel-navy/40'
+                              }`}
+                            >
+                              <td className="px-4 py-3.5">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Pilih ${student.full_name}`}
+                                  checked={checked}
+                                  onChange={() => toggleRow(student.id)}
+                                  className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                                />
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <span className="block font-semibold text-pixel-white text-base leading-tight">
+                                  {student.full_name}
+                                </span>
+                                <span className="text-xs text-pixel-lavender font-mono">
+                                  NIS: {student.nis}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 text-center">
+                                <span className="inline-block px-2.5 py-0.5 font-retro text-base bg-pixel-navy border border-pixel-gray/50 text-pixel-peach">
+                                  {student.class}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 text-center">
+                                <span className={`inline-block px-2 py-0.5 font-mono text-xs font-bold border ${pctBadge}`}>
+                                  {pct}%
+                                </span>
+                              </td>
+                              <td className="px-3 py-3.5">
+                                <Input
+                                  type="text"
+                                  aria-label={`Nilai sikap ${student.full_name}`}
+                                  value={studentGr.attitude_score}
+                                  onChange={(e) => handleScoreChange(student.id, 'attitude_score', e.target.value)}
+                                  placeholder="0-100"
+                                  className="text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 border-pixel-gray/50 focus-visible:border-pixel-blue"
+                                />
+                              </td>
+                              <td className="px-3 py-3.5">
+                                <Input
+                                  type="text"
+                                  aria-label={`Nilai keterampilan ${student.full_name}`}
+                                  value={studentGr.skill_score}
+                                  onChange={(e) => handleScoreChange(student.id, 'skill_score', e.target.value)}
+                                  placeholder="0-100"
+                                  className="text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 border-pixel-gray/50 focus-visible:border-pixel-blue"
+                                />
+                              </td>
+                              <td className="px-3 py-3.5">
+                                <Input
+                                  type="text"
+                                  aria-label={`Nilai aktivitas ${student.full_name}`}
+                                  value={studentGr.activity_score}
+                                  onChange={(e) => handleScoreChange(student.id, 'activity_score', e.target.value)}
+                                  placeholder="0-100"
+                                  className="text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 border-pixel-gray/50 focus-visible:border-pixel-blue"
+                                />
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <Input
+                                  type="text"
+                                  aria-label={`Catatan ${student.full_name}`}
+                                  placeholder="Rekomendasi / catatan perkembangan..."
+                                  value={studentGr.notes}
+                                  onChange={(e) => handleNotesChange(student.id, e.target.value)}
+                                  className="w-full bg-pixel-navy/60 border-pixel-gray/50 focus-visible:border-pixel-blue"
+                                />
+                              </td>
+                            </tr>
+                          )
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </StickyTable>
+              </CardContent>
+            </Card>
+          </div>
+        )
+      ) : (
  <div className="p-8 text-center text-pixel-lavender bg-pixel-panel rounded-none border border-pixel-gray/30 shadow-pixel-sm flex flex-col items-center gap-2">
  <Info className="w-8 h-8 text-pixel-peach" />
  <span>Silakan hubungi admin untuk mendaftarkan Anda ke ekstrakurikuler terlebih dahulu.</span>

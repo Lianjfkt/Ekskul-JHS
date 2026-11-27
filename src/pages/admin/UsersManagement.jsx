@@ -1,13 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { 
- Search, Plus, Upload, Trash2, Edit2, UserPlus, 
- Users as UsersIcon, ShieldAlert, GraduationCap, 
- UserCheck, Check, X, FileSpreadsheet, KeyRound, Download
+import {
+  Plus, Upload, Trash2, Edit2, UserPlus,
+  Users as UsersIcon, ShieldAlert, GraduationCap,
+  UserCheck, Check, X, FileSpreadsheet, KeyRound, Download
 } from 'lucide-react'
 import ImportCSVModal from '../../components/import/ImportCSVModal'
 import { auditLogService } from '../../utils/auditLogService'
@@ -15,14 +15,24 @@ import { useAuthStore } from '../../stores/authStore'
 import { exportStudentAccountsToExcel } from '../../utils/studentAccountExport'
 import { toast } from '@/stores/toastStore'
 import { soundManager } from '@/utils/soundEffects'
+import { SmartToolbar } from '@/components/ui/SmartToolbar'
+import { InlineEditCell } from '@/components/ui/InlineEditCell'
+import { StickyTable } from '@/components/ui/StickyTable'
+import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
+import { useRowSelection } from '@/hooks/useRowSelection'
 
 
 
 export default function UsersManagement() {
  const { user } = useAuthStore()
- const [activeTab, setActiveTab] = useState('siswa')
- const [searchQuery, setSearchQuery] = useState('')
- const [loading, setLoading] = useState(false)
+  const [activeTab, setActiveTab] = useState('siswa')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterClass, setFilterClass] = useState('')
+  const [filterGender, setFilterGender] = useState('')
+  const [filterRole, setFilterRole] = useState('')
+  const [bulkClassInput, setBulkClassInput] = useState('')
+  const [bulkProcessing, setBulkProcessing] = useState(false)
+  const [loading, setLoading] = useState(false)
  const [errorMsg, setErrorMsg] = useState('')
  const [successMsg, setSuccessMsg] = useState('')
 
@@ -809,34 +819,272 @@ export default function UsersManagement() {
  }
  }
 
- // Filter Data berdasarkan Search
- const filteredStudents = students.filter(s => 
- s.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
- s.nis.includes(searchQuery) ||
- s.class.toLowerCase().includes(searchQuery.toLowerCase())
- )
+  // Inline Edit Handlers
+  const handleInlineStudentUpdate = async (studentId, field, newValue) => {
+    setErrorMsg('')
+    try {
+      const current = students.find((s) => s.id === studentId)
+      const { error } = await supabase
+        .from('students')
+        .update({ [field]: newValue })
+        .eq('id', studentId)
+      if (error) throw error
 
- const filteredStudentMaster = studentMaster.filter(m => 
- m.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
- m.nis.includes(searchQuery) ||
- m.class.toLowerCase().includes(searchQuery.toLowerCase())
- )
+      await auditLogService.logEvent(
+        user?.id,
+        user?.email,
+        'UPDATE_STUDENT',
+        `Mengubah ${field} siswa ${current?.full_name || studentId}`,
+        {
+          targetTable: 'students',
+          targetId: studentId,
+          beforeState: { [field]: current?.[field] },
+          afterState: { [field]: newValue },
+        }
+      )
 
- const filteredCoaches = coaches.filter(c => 
- c.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
- c.email.toLowerCase().includes(searchQuery.toLowerCase())
- )
+      setStudents((prev) =>
+        prev.map((s) => (s.id === studentId ? { ...s, [field]: newValue } : s))
+      )
+      toast.success('Data siswa diperbarui')
+    } catch (err) {
+      setErrorMsg(err.message)
+      throw err
+    }
+  }
 
- const filteredParents = parents.filter(p => 
- p.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
- p.email.toLowerCase().includes(searchQuery.toLowerCase())
- )
+  const handleInlineMasterUpdate = async (nis, field, newValue) => {
+    setErrorMsg('')
+    try {
+      const { error } = await supabase
+        .from('student_master')
+        .update({ [field]: newValue })
+        .eq('nis', nis)
+      if (error) throw error
 
- const filteredAllUsers = allUsers.filter(u => 
- u.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
- u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
- u.role.toLowerCase().includes(searchQuery.toLowerCase())
- )
+      setStudentMaster((prev) =>
+        prev.map((m) => (m.nis === nis ? { ...m, [field]: newValue } : m))
+      )
+      toast.success('Data master diperbarui')
+    } catch (err) {
+      setErrorMsg(err.message)
+      throw err
+    }
+  }
+
+  const handleInlineUserUpdate = async (userId, newName) => {
+    setErrorMsg('')
+    try {
+      const { error } = await supabase
+        .from('users')
+        .update({ full_name: newName })
+        .eq('id', userId)
+      if (error) throw error
+
+      setCoaches((prev) => prev.map((c) => (c.id === userId ? { ...c, full_name: newName } : c)))
+      setParents((prev) => prev.map((p) => (p.id === userId ? { ...p, full_name: newName } : p)))
+      setAllUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, full_name: newName } : u)))
+      toast.success('Nama pengguna diperbarui')
+    } catch (err) {
+      setErrorMsg(err.message)
+      throw err
+    }
+  }
+
+  // Bulk Action Handlers
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    if (!confirm(`Yakin ingin menghapus ${ids.length} data terpilih?`)) return
+    setBulkProcessing(true)
+    setErrorMsg('')
+    try {
+      if (activeTab === 'siswa') {
+        const { error } = await supabase.from('students').delete().in('id', ids)
+        if (error) throw error
+      } else if (activeTab === 'master') {
+        const { error } = await supabase.from('student_master').delete().in('nis', ids)
+        if (error) throw error
+      } else if (activeTab === 'pelatih' || activeTab === 'parent') {
+        for (const id of ids) {
+          const { error } = await supabase.rpc('admin_delete_user', { p_user_id: id })
+          if (error) throw error
+        }
+      }
+      toast.success(`${ids.length} data berhasil dihapus`)
+      clearSelection()
+      fetchData()
+    } catch (err) {
+      setErrorMsg(err.message)
+    } finally {
+      setBulkProcessing(false)
+    }
+  }
+
+  const handleBulkClassUpdate = async () => {
+    const ids = Array.from(selectedIds)
+    const nextClass = bulkClassInput.trim()
+    if (ids.length === 0 || !nextClass) return
+    setBulkProcessing(true)
+    setErrorMsg('')
+    try {
+      const table = activeTab === 'siswa' ? 'students' : 'student_master'
+      const keyCol = activeTab === 'siswa' ? 'id' : 'nis'
+      const { error } = await supabase
+        .from(table)
+        .update({ class: nextClass })
+        .in(keyCol, ids)
+      if (error) throw error
+
+      toast.success(`Kelas ${ids.length} data diubah menjadi ${nextClass}`)
+      setBulkClassInput('')
+      clearSelection()
+      fetchData()
+    } catch (err) {
+      setErrorMsg(err.message)
+    } finally {
+      setBulkProcessing(false)
+    }
+  }
+
+  // Unique classes for filter dropdown
+  const availableClasses = useMemo(() => {
+    const source = activeTab === 'master' ? studentMaster : students
+    return Array.from(new Set(source.map((s) => s.class).filter(Boolean))).sort()
+  }, [activeTab, students, studentMaster])
+
+  // Filter Data berdasarkan Search & Filter
+  const q = searchQuery.toLowerCase()
+
+  const filteredStudents = useMemo(() => {
+    return students.filter((s) => {
+      const matchSearch =
+        !q ||
+        s.full_name?.toLowerCase().includes(q) ||
+        s.nis?.includes(searchQuery) ||
+        s.class?.toLowerCase().includes(q)
+      const matchClass = !filterClass || s.class === filterClass
+      const matchGender = !filterGender || s.gender === filterGender
+      return matchSearch && matchClass && matchGender
+    })
+  }, [students, q, searchQuery, filterClass, filterGender])
+
+  const filteredStudentMaster = useMemo(() => {
+    return studentMaster.filter((m) => {
+      const matchSearch =
+        !q ||
+        m.full_name?.toLowerCase().includes(q) ||
+        m.nis?.includes(searchQuery) ||
+        m.class?.toLowerCase().includes(q)
+      const matchClass = !filterClass || m.class === filterClass
+      const matchGender = !filterGender || m.gender === filterGender
+      return matchSearch && matchClass && matchGender
+    })
+  }, [studentMaster, q, searchQuery, filterClass, filterGender])
+
+  const filteredCoaches = useMemo(() => {
+    return coaches.filter(
+      (c) =>
+        !q ||
+        c.full_name?.toLowerCase().includes(q) ||
+        c.email?.toLowerCase().includes(q)
+    )
+  }, [coaches, q])
+
+  const filteredParents = useMemo(() => {
+    return parents.filter(
+      (p) =>
+        !q ||
+        p.full_name?.toLowerCase().includes(q) ||
+        p.email?.toLowerCase().includes(q) ||
+        p.students?.full_name?.toLowerCase().includes(q)
+    )
+  }, [parents, q])
+
+  const filteredAllUsers = useMemo(() => {
+    return allUsers.filter((u) => {
+      const matchSearch =
+        !q ||
+        u.full_name?.toLowerCase().includes(q) ||
+        u.email?.toLowerCase().includes(q) ||
+        u.role?.toLowerCase().includes(q)
+      const matchRole = !filterRole || u.role === filterRole
+      return matchSearch && matchRole
+    })
+  }, [allUsers, q, filterRole])
+
+  // Active tab items & total for SmartToolbar + InfiniteScroll + Selection
+  const activeTabConfig = useMemo(() => {
+    switch (activeTab) {
+      case 'siswa':
+        return { items: filteredStudents, total: students.length, getId: (s) => s.id }
+      case 'master':
+        return { items: filteredStudentMaster, total: studentMaster.length, getId: (m) => m.nis }
+      case 'pelatih':
+        return { items: filteredCoaches, total: coaches.length, getId: (c) => c.id }
+      case 'parent':
+        return { items: filteredParents, total: parents.length, getId: (p) => p.id }
+      default:
+        return { items: filteredAllUsers, total: allUsers.length, getId: (u) => u.id }
+    }
+  }, [
+    activeTab,
+    filteredStudents, students.length,
+    filteredStudentMaster, studentMaster.length,
+    filteredCoaches, coaches.length,
+    filteredParents, parents.length,
+    filteredAllUsers, allUsers.length,
+  ])
+
+  const {
+    visibleItems,
+    visibleCount,
+    totalCount,
+    hasMore,
+    loadMore,
+    showAll,
+    sentinelRef,
+  } = useInfiniteScroll(activeTabConfig.items, {
+    pageSize: 30,
+    resetDeps: [activeTab, searchQuery, filterClass, filterGender, filterRole],
+  })
+
+  const {
+    selectedIds,
+    selectedCount,
+    isAllSelected,
+    toggleRow,
+    toggleAll,
+    clearSelection,
+    isSelected,
+  } = useRowSelection(activeTabConfig.items, activeTabConfig.getId, [
+    activeTab,
+    searchQuery,
+    filterClass,
+    filterGender,
+    filterRole,
+  ])
+
+  const activeFilters = useMemo(() => {
+    const chips = []
+    if ((activeTab === 'siswa' || activeTab === 'master') && filterClass) {
+      chips.push({ key: 'class', label: 'Kelas', value: filterClass, onRemove: () => setFilterClass('') })
+    }
+    if ((activeTab === 'siswa' || activeTab === 'master') && filterGender) {
+      chips.push({ key: 'gender', label: 'Gender', value: filterGender, onRemove: () => setFilterGender('') })
+    }
+    if (activeTab === 'semua' && filterRole) {
+      chips.push({ key: 'role', label: 'Role', value: filterRole, onRemove: () => setFilterRole('') })
+    }
+    return chips
+  }, [activeTab, filterClass, filterGender, filterRole])
+
+  const handleResetFilters = () => {
+    setSearchQuery('')
+    setFilterClass('')
+    setFilterGender('')
+    setFilterRole('')
+  }
 
  return (
  <div className="space-y-6">
@@ -938,300 +1186,608 @@ export default function UsersManagement() {
  })}
  </div>
 
- {/* Search Bar */}
- <div className="relative">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-pixel-lavender w-5 h-5" />
- <Input
- type="text"
- placeholder={`Cari berdasarkan nama, email, atau kelas...`}
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- className="pl-10 h-11 bg-pixel-panel border-pixel-gray focus-visible:ring-primary rounded-none"
- />
- </div>
+      {/* Smart Toolbar */}
+      <SmartToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder={
+          activeTab === 'siswa' || activeTab === 'master'
+            ? 'Cari nama siswa, NIS, atau kelas...'
+            : activeTab === 'parent'
+              ? 'Cari nama wali murid, email, atau nama anak...'
+              : 'Cari nama, email, atau role...'
+        }
+        totalCount={activeTabConfig.total}
+        filteredCount={activeTabConfig.items.length}
+        activeFilters={activeFilters}
+        onResetFilters={handleResetFilters}
+        selectedCount={activeTab !== 'semua' ? selectedCount : 0}
+        onClearSelection={clearSelection}
+        filters={
+          <>
+            {(activeTab === 'siswa' || activeTab === 'master') && (
+              <>
+                <select
+                  aria-label="Filter Kelas"
+                  value={filterClass}
+                  onChange={(e) => setFilterClass(e.target.value)}
+                  className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Semua Kelas</option>
+                  {availableClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      Kelas {cls}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter Gender"
+                  value={filterGender}
+                  onChange={(e) => setFilterGender(e.target.value)}
+                  className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Semua Gender</option>
+                  <option value="Laki-laki">Laki-laki</option>
+                  <option value="Perempuan">Perempuan</option>
+                </select>
+              </>
+            )}
+            {activeTab === 'semua' && (
+              <select
+                aria-label="Filter Role"
+                value={filterRole}
+                onChange={(e) => setFilterRole(e.target.value)}
+                className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="">Semua Role</option>
+                <option value="admin">Admin</option>
+                <option value="coach">Pelatih</option>
+                <option value="parent">Wali Murid</option>
+                <option value="student">Siswa</option>
+              </select>
+            )}
+          </>
+        }
+        bulkActions={
+          activeTab !== 'semua' && (
+            <>
+              {(activeTab === 'siswa' || activeTab === 'master') && (
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="text"
+                    placeholder="Kelas baru (cth: 8A)"
+                    value={bulkClassInput}
+                    onChange={(e) => setBulkClassInput(e.target.value)}
+                    className="h-8 w-36 rounded-none bg-pixel-panel border-pixel-gray/60 text-sm text-pixel-white"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={bulkProcessing || !bulkClassInput.trim()}
+                    onClick={handleBulkClassUpdate}
+                    className="h-8 border-pixel-blue/60 text-pixel-blue hover:bg-pixel-blue/15 font-retro text-base"
+                  >
+                    Ubah Kelas
+                  </Button>
+                </div>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkProcessing}
+                onClick={handleBulkDelete}
+                className="h-8 border-pixel-red text-pixel-red hover:bg-pixel-red/15 font-retro text-base gap-1"
+              >
+                <Trash2 className="w-4 h-4" /> Hapus ({selectedCount})
+              </Button>
+            </>
+          )
+        }
+      />
 
- {/* Main Table / Grid Content */}
- <Card className="border-pixel-gray/30 shadow-pixel-sm overflow-hidden">
- <CardContent className="p-0">
- {loading ? (
- <div className="p-8 text-center text-pixel-lavender">Memuat data dari database...</div>
- ) : (
- <>
- {/* TAB SISWA */}
- {activeTab === 'siswa' && (
- <div>
- <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
- <th className="px-6 py-4">NIS</th>
- <th className="px-6 py-4">Nama Lengkap</th>
- <th className="px-6 py-4">Kelas</th>
- <th className="px-6 py-4">Gender</th>
- <th className="px-6 py-4">No. Telepon</th>
- <th className="px-6 py-4">Email Akun</th>
- <th className="px-6 py-4 text-right">Aksi</th>
- </tr>
- </thead>
- <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
- {filteredStudents.length === 0 ? (
- <tr>
- <td colSpan={7} className="px-6 py-8 text-center text-pixel-lavender">Tidak ada data siswa ditemukan.</td>
- </tr>
- ) : (
- filteredStudents.map(student => (
- <tr key={student.id} className="hover:bg-pixel-navy/55">
- <td className="px-6 py-4 font-mono font-semibold text-pixel-white">{student.nis}</td>
- <td className="px-6 py-4 font-medium text-pixel-white">{student.full_name}</td>
- <td className="px-6 py-4">
- <span className="px-2.5 py-1 font-retro text-base bg-slate-100 text-pixel-black rounded-none">{student.class}</span>
- </td>
- <td className="px-6 py-4">{student.gender}</td>
- <td className="px-6 py-4 text-pixel-lavender">{student.phone || '-'}</td>
- <td className="px-6 py-4 text-pixel-peach font-mono text-xs">{student.users?.[0]?.email || <span className="text-pixel-lavender italic">Belum ada akun</span>}</td>
- <td className="px-6 py-4 text-right space-x-2">
- <Button onClick={() => handleOpenStudentModal(student)} variant="ghost" size="icon" className="h-8 w-8 hover:text-primary">
- <Edit2 className="w-4 h-4" />
- </Button>
- <Button onClick={() => handleStudentDelete(student)} variant="ghost" size="icon" className="h-8 w-8 text-pixel-red hover:bg-pixel-red/10 hover:text-pixel-red">
- <Trash2 className="w-4 h-4" />
- </Button>
- </td>
- </tr>
- ))
- )}
- </tbody>
- </table>
- </div>
- </div>
- )}
+      {/* Main Table / Grid Content with Sticky Header & Infinite Scroll */}
+      <Card className="border-pixel-gray/30 shadow-pixel-sm overflow-hidden bg-pixel-panel">
+        <CardContent className="p-0">
+          <StickyTable
+            loading={loading}
+            loadingText="Memuat data dari database..."
+            visibleCount={visibleCount}
+            totalCount={totalCount}
+            hasMore={hasMore}
+            onLoadMore={loadMore}
+            onShowAll={showAll}
+            sentinelRef={sentinelRef}
+          >
+            {/* TAB SISWA */}
+            {activeTab === 'siswa' && (
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                  <tr className="border-b border-pixel-gray/40 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                    <th className="px-4 py-3.5 w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua siswa"
+                        checked={isAllSelected}
+                        onChange={toggleAll}
+                        className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                      />
+                    </th>
+                    <th className="px-4 py-3.5">Siswa</th>
+                    <th className="px-4 py-3.5">Kelas</th>
+                    <th className="px-4 py-3.5">Gender</th>
+                    <th className="px-4 py-3.5">No. Telepon</th>
+                    <th className="px-4 py-3.5">Email Akun</th>
+                    <th className="px-4 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
+                  {visibleItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                        Tidak ada data siswa ditemukan.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleItems.map((student) => {
+                      const checked = isSelected(student.id)
+                      return (
+                        <tr
+                          key={student.id}
+                          className={`transition-colors ${
+                            checked ? 'bg-pixel-blue/10 hover:bg-pixel-blue/15' : 'hover:bg-pixel-navy/55'
+                          }`}
+                        >
+                          <td className="px-4 py-3.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${student.full_name}`}
+                              checked={checked}
+                              onChange={() => toggleRow(student.id)}
+                              className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={student.full_name}
+                              ariaLabel={`Edit nama ${student.full_name}`}
+                              onSave={(val) => handleInlineStudentUpdate(student.id, 'full_name', val)}
+                              displayClassName="font-semibold text-pixel-white text-base"
+                            />
+                            <div className="font-mono text-xs text-pixel-lavender mt-0.5">
+                              NIS: {student.nis}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={student.class}
+                              ariaLabel={`Edit kelas ${student.full_name}`}
+                              onSave={(val) => handleInlineStudentUpdate(student.id, 'class', val)}
+                              renderDisplay={(v) => (
+                                <span className="inline-block px-2.5 py-0.5 font-retro text-base bg-pixel-navy border border-pixel-gray/50 text-pixel-peach">
+                                  {v || '-'}
+                                </span>
+                              )}
+                            />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={student.gender}
+                              type="select"
+                              ariaLabel={`Edit gender ${student.full_name}`}
+                              options={[
+                                { value: 'Laki-laki', label: 'Laki-laki' },
+                                { value: 'Perempuan', label: 'Perempuan' },
+                              ]}
+                              onSave={(val) => handleInlineStudentUpdate(student.id, 'gender', val)}
+                              displayClassName="font-retro text-base text-pixel-peach"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={student.phone || ''}
+                              placeholder="-"
+                              ariaLabel={`Edit telepon ${student.full_name}`}
+                              onSave={(val) => handleInlineStudentUpdate(student.id, 'phone', val)}
+                              displayClassName="font-mono text-xs text-pixel-lavender"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5 text-pixel-peach font-mono text-xs">
+                            {student.users?.[0]?.email || (
+                              <span className="text-pixel-lavender/60 italic">Belum ada akun</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                            <Button
+                              onClick={() => handleOpenStudentModal(student)}
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Edit detail ${student.full_name}`}
+                              className="h-8 w-8 hover:text-primary"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              onClick={() => handleStudentDelete(student)}
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Hapus ${student.full_name}`}
+                              className="h-8 w-8 text-pixel-red hover:bg-pixel-red/15 hover:text-pixel-red"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
 
- {/* TAB MASTER */}
- {activeTab === 'master' && (
- <div>
- <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
- <th className="px-6 py-4">NIS</th>
- <th className="px-6 py-4">Nama</th>
- <th className="px-6 py-4">Kelas</th>
- <th className="px-6 py-4">Gender</th>
- <th className="px-6 py-4 text-right">Aksi</th>
- </tr>
- </thead>
- <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
- {filteredStudentMaster.length === 0 ? (
- <tr>
- <td colSpan={5} className="px-6 py-8 text-center text-pixel-lavender">Tidak ada data master ditemukan.</td>
- </tr>
- ) : (
- filteredStudentMaster.map(m => (
- <tr key={m.nis} className="hover:bg-pixel-navy/55">
- <td className="px-6 py-4 font-mono text-pixel-white">{m.nis}</td>
- <td className="px-6 py-4 font-medium text-pixel-white">{m.full_name}</td>
- <td className="px-6 py-4">{m.class}</td>
- <td className="px-6 py-4">{m.gender}</td>
- <td className="px-6 py-4 text-right space-x-2">
- <Button onClick={() => handleOpenMasterModal(m)} variant="ghost" size="icon" className="h-8 w-8 hover:text-primary">
- <Edit2 className="w-4 h-4" />
- </Button>
- <Button onClick={() => handleMasterDelete(m)} variant="ghost" size="icon" className="h-8 w-8 text-pixel-red hover:bg-pixel-red/10 hover:text-pixel-red">
- <Trash2 className="w-4 h-4" />
- </Button>
- </td>
- </tr>
- ))
- )}
- </tbody>
- </table>
- </div>
- </div>
- )}
+            {/* TAB MASTER */}
+            {activeTab === 'master' && (
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                  <tr className="border-b border-pixel-gray/40 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                    <th className="px-4 py-3.5 w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua master siswa"
+                        checked={isAllSelected}
+                        onChange={toggleAll}
+                        className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                      />
+                    </th>
+                    <th className="px-4 py-3.5">NIS</th>
+                    <th className="px-4 py-3.5">Nama</th>
+                    <th className="px-4 py-3.5">Kelas</th>
+                    <th className="px-4 py-3.5">Gender</th>
+                    <th className="px-4 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
+                  {visibleItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                        Tidak ada data master ditemukan.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleItems.map((m) => {
+                      const checked = isSelected(m.nis)
+                      return (
+                        <tr
+                          key={m.nis}
+                          className={`transition-colors ${
+                            checked ? 'bg-pixel-blue/10 hover:bg-pixel-blue/15' : 'hover:bg-pixel-navy/55'
+                          }`}
+                        >
+                          <td className="px-4 py-3.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${m.full_name}`}
+                              checked={checked}
+                              onChange={() => toggleRow(m.nis)}
+                              className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-pixel-lavender">{m.nis}</td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={m.full_name}
+                              ariaLabel={`Edit nama ${m.full_name}`}
+                              onSave={(val) => handleInlineMasterUpdate(m.nis, 'full_name', val)}
+                              displayClassName="font-semibold text-pixel-white text-base"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={m.class}
+                              ariaLabel={`Edit kelas ${m.full_name}`}
+                              onSave={(val) => handleInlineMasterUpdate(m.nis, 'class', val)}
+                              renderDisplay={(v) => (
+                                <span className="inline-block px-2.5 py-0.5 font-retro text-base bg-pixel-navy border border-pixel-gray/50 text-pixel-peach">
+                                  {v || '-'}
+                                </span>
+                              )}
+                            />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={m.gender}
+                              type="select"
+                              ariaLabel={`Edit gender ${m.full_name}`}
+                              options={[
+                                { value: 'Laki-laki', label: 'Laki-laki' },
+                                { value: 'Perempuan', label: 'Perempuan' },
+                              ]}
+                              onSave={(val) => handleInlineMasterUpdate(m.nis, 'gender', val)}
+                              displayClassName="font-retro text-base text-pixel-peach"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                            <Button
+                              onClick={() => handleOpenMasterModal(m)}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 hover:text-primary"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              onClick={() => handleMasterDelete(m)}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-pixel-red hover:bg-pixel-red/15 hover:text-pixel-red"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
 
- {/* TAB PELATIH */}
- {activeTab === 'pelatih' && (
- <div>
-  <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
- <th className="px-6 py-4">Nama Pelatih</th>
- <th className="px-6 py-4">Email</th>
- <th className="px-6 py-4">Terdaftar Pada</th>
- <th className="px-6 py-4 text-right">Aksi</th>
- </tr>
- </thead>
- <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
- {filteredCoaches.length === 0 ? (
- <tr>
- <td colSpan={4} className="px-6 py-8 text-center text-pixel-lavender">Tidak ada data pelatih ditemukan.</td>
- </tr>
- ) : (
- filteredCoaches.map(coach => (
- <tr key={coach.id} className="hover:bg-pixel-navy/55">
- <td className="px-6 py-4 font-medium text-pixel-white">{coach.full_name}</td>
- <td className="px-6 py-4 text-pixel-lavender">{coach.email}</td>
- <td className="px-6 py-4 text-pixel-lavender">{new Date(coach.created_at).toLocaleDateString('id-ID')}</td>
- <td className="px-6 py-4 text-right space-x-2">
- <Button onClick={() => handleOpenUserModal(coach, true)} variant="ghost" size="icon" className="h-8 w-8 hover:text-primary">
- <Edit2 className="w-4 h-4" />
- </Button>
- <Button onClick={() => handleUserDelete(coach.id, coach.email)} variant="ghost" size="icon" className="h-8 w-8 text-pixel-red hover:bg-pixel-red/10 hover:text-pixel-red">
- <Trash2 className="w-4 h-4" />
- </Button>
- </td>
- </tr>
- ))
- )}
- </tbody>
- </table>
- </div>
- </div>
- )}
+            {/* TAB PELATIH */}
+            {activeTab === 'pelatih' && (
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                  <tr className="border-b border-pixel-gray/40 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                    <th className="px-4 py-3.5 w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua pelatih"
+                        checked={isAllSelected}
+                        onChange={toggleAll}
+                        className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                      />
+                    </th>
+                    <th className="px-4 py-3.5">Nama Pelatih</th>
+                    <th className="px-4 py-3.5">Email</th>
+                    <th className="px-4 py-3.5">Terdaftar Pada</th>
+                    <th className="px-4 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
+                  {visibleItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                        Tidak ada data pelatih ditemukan.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleItems.map((coach) => {
+                      const checked = isSelected(coach.id)
+                      return (
+                        <tr
+                          key={coach.id}
+                          className={`transition-colors ${
+                            checked ? 'bg-pixel-blue/10 hover:bg-pixel-blue/15' : 'hover:bg-pixel-navy/55'
+                          }`}
+                        >
+                          <td className="px-4 py-3.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${coach.full_name}`}
+                              checked={checked}
+                              onChange={() => toggleRow(coach.id)}
+                              className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={coach.full_name}
+                              ariaLabel={`Edit nama pelatih ${coach.full_name}`}
+                              onSave={(val) => handleInlineUserUpdate(coach.id, val)}
+                              displayClassName="font-semibold text-pixel-white text-base"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5 text-pixel-lavender font-mono text-xs">{coach.email}</td>
+                          <td className="px-4 py-3.5 text-pixel-lavender">
+                            {new Date(coach.created_at).toLocaleDateString('id-ID')}
+                          </td>
+                          <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                            <Button
+                              onClick={() => handleOpenUserModal(coach, true)}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 hover:text-primary"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              onClick={() => handleUserDelete(coach.id, coach.email)}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-pixel-red hover:bg-pixel-red/15 hover:text-pixel-red"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
 
- {/* TAB WALI MURID */}
- {activeTab === 'parent' && (
- <div>
-  <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
- <th className="px-6 py-4">Nama Wali Murid</th>
- <th className="px-6 py-4">Email</th>
- <th className="px-6 py-4">Siswa (Anak)</th>
- <th className="px-6 py-4">Kelas Anak</th>
- <th className="px-6 py-4 text-right">Aksi</th>
- </tr>
- </thead>
- <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
- {filteredParents.length === 0 ? (
- <tr>
- <td colSpan={5} className="px-6 py-8 text-center text-pixel-lavender">Tidak ada data wali murid ditemukan.</td>
- </tr>
- ) : (
- filteredParents.map(parent => (
- <tr key={parent.id} className="hover:bg-pixel-navy/55">
- <td className="px-6 py-4 font-medium text-pixel-white">{parent.full_name}</td>
- <td className="px-6 py-4 text-pixel-lavender">{parent.email}</td>
- <td className="px-6 py-4 font-semibold text-pixel-white">{parent.students?.full_name || '-'}</td>
- <td className="px-6 py-4">
- {parent.students?.class ? (
- <span className="px-2.5 py-1 font-retro text-base bg-primary/10 text-primary rounded-none">{parent.students.class}</span>
- ) : '-'}
- </td>
- <td className="px-6 py-4 text-right space-x-2">
- <Button onClick={() => handleOpenUserModal(parent, true)} variant="ghost" size="icon" className="h-8 w-8 hover:text-primary">
- <Edit2 className="w-4 h-4" />
- </Button>
- <Button onClick={() => handleUserDelete(parent.id, parent.email)} variant="ghost" size="icon" className="h-8 w-8 text-pixel-red hover:bg-pixel-red/10 hover:text-pixel-red">
- <Trash2 className="w-4 h-4" />
- </Button>
- </td>
- </tr>
- ))
- )}
- </tbody>
- </table>
- </div>
- </div>
- )}
+            {/* TAB WALI MURID */}
+            {activeTab === 'parent' && (
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                  <tr className="border-b border-pixel-gray/40 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                    <th className="px-4 py-3.5 w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua wali murid"
+                        checked={isAllSelected}
+                        onChange={toggleAll}
+                        className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                      />
+                    </th>
+                    <th className="px-4 py-3.5">Nama Wali Murid</th>
+                    <th className="px-4 py-3.5">Email</th>
+                    <th className="px-4 py-3.5">Siswa (Anak)</th>
+                    <th className="px-4 py-3.5">Kelas Anak</th>
+                    <th className="px-4 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
+                  {visibleItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                        Tidak ada data wali murid ditemukan.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleItems.map((parent) => {
+                      const checked = isSelected(parent.id)
+                      return (
+                        <tr
+                          key={parent.id}
+                          className={`transition-colors ${
+                            checked ? 'bg-pixel-blue/10 hover:bg-pixel-blue/15' : 'hover:bg-pixel-navy/55'
+                          }`}
+                        >
+                          <td className="px-4 py-3.5">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${parent.full_name}`}
+                              checked={checked}
+                              onChange={() => toggleRow(parent.id)}
+                              className="w-4 h-4 accent-pixel-blue cursor-pointer"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={parent.full_name}
+                              ariaLabel={`Edit nama wali murid ${parent.full_name}`}
+                              onSave={(val) => handleInlineUserUpdate(parent.id, val)}
+                              displayClassName="font-semibold text-pixel-white text-base"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5 text-pixel-lavender font-mono text-xs">{parent.email}</td>
+                          <td className="px-4 py-3.5 font-semibold text-pixel-white">
+                            {parent.students?.full_name || '-'}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {parent.students?.class ? (
+                              <span className="px-2.5 py-0.5 font-retro text-base bg-pixel-blue/15 border border-pixel-blue/40 text-pixel-blue">
+                                {parent.students.class}
+                              </span>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                            <Button
+                              onClick={() => handleOpenUserModal(parent, true)}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 hover:text-primary"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              onClick={() => handleUserDelete(parent.id, parent.email)}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-pixel-red hover:bg-pixel-red/15 hover:text-pixel-red"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
 
- {/* TAB SEMUA AKUN */}
- {activeTab === 'semua' && (
- <div>
-  <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
- <th className="px-6 py-4">Nama Pengguna</th>
- <th className="px-6 py-4">Email</th>
- <th className="px-6 py-4">Peran (Role)</th>
- <th className="px-6 py-4">Akun Terdaftar</th>
- <th className="px-6 py-4 text-right">Aksi</th>
- </tr>
- </thead>
- <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
- {filteredAllUsers.length === 0 ? (
- <tr>
- <td colSpan={5} className="px-6 py-8 text-center text-pixel-lavender">Tidak ada data akun ditemukan.</td>
- </tr>
- ) : (
- filteredAllUsers.map(user => {
- let roleColor = 'bg-slate-100 text-pixel-peach'
- if (user.role === 'admin') roleColor = 'bg-rose-100 text-rose-700'
- if (user.role === 'coach') roleColor = 'bg-sky-100 text-sky-700'
- if (user.role === 'parent') roleColor = 'bg-amber-100 text-amber-700'
- if (user.role === 'student') roleColor = 'bg-teal-100 text-teal-700'
+            {/* TAB SEMUA AKUN */}
+            {activeTab === 'semua' && (
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                  <tr className="border-b border-pixel-gray/40 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                    <th className="px-4 py-3.5">Nama Pengguna</th>
+                    <th className="px-4 py-3.5">Email</th>
+                    <th className="px-4 py-3.5">Peran (Role)</th>
+                    <th className="px-4 py-3.5">Akun Terdaftar</th>
+                    <th className="px-4 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
+                  {visibleItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                        Tidak ada data akun ditemukan.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleItems.map((u) => {
+                      let roleColor = 'bg-pixel-navy border-pixel-gray/50 text-pixel-peach'
+                      if (u.role === 'admin') roleColor = 'bg-pixel-red/15 border-pixel-red/50 text-pixel-red'
+                      if (u.role === 'coach') roleColor = 'bg-pixel-blue/15 border-pixel-blue/50 text-pixel-blue'
+                      if (u.role === 'parent') roleColor = 'bg-pixel-orange/15 border-pixel-orange/50 text-pixel-orange'
+                      if (u.role === 'student') roleColor = 'bg-pixel-green/15 border-pixel-green/50 text-pixel-green'
 
- return (
- <tr key={user.id} className="hover:bg-pixel-navy/55">
- <td className="px-6 py-4 font-medium text-pixel-white">{user.full_name}</td>
- <td className="px-6 py-4 text-pixel-lavender">{user.email}</td>
- <td className="px-6 py-4">
- <span className={`px-2.5 py-1 font-retro text-base rounded-none capitalize ${roleColor}`}>
- {user.role}
- </span>
- </td>
- <td className="px-6 py-4 text-pixel-lavender">{new Date(user.created_at).toLocaleDateString('id-ID')}</td>
- <td className="px-6 py-4 text-right space-x-2">
- <Button 
- onClick={() => handleOpenUserModal(user, true)} 
- disabled={user.email === 'admin@sekolah.com'}
- variant="ghost" 
- size="icon" 
- className="h-8 w-8 hover:text-primary disabled:opacity-30"
- >
- <Edit2 className="w-4 h-4" />
- </Button>
- <Button 
- onClick={() => handleUserDelete(user.id, user.email)} 
- disabled={user.email === 'admin@sekolah.com'}
- variant="ghost" 
- size="icon" 
- className="h-8 w-8 text-pixel-red hover:bg-pixel-red/10 hover:text-pixel-red disabled:opacity-30"
- >
- <Trash2 className="w-4 h-4" />
- </Button>
- </td>
- </tr>
- )
- })
- )}
- </tbody>
- </table>
- </div>
- </div>
- )}
- </>
- )}
- </CardContent>
- </Card>
+                      return (
+                        <tr key={u.id} className="hover:bg-pixel-navy/55 transition-colors">
+                          <td className="px-4 py-3.5">
+                            <InlineEditCell
+                              value={u.full_name}
+                              disabled={u.email === 'admin@sekolah.com'}
+                              ariaLabel={`Edit nama ${u.full_name}`}
+                              onSave={(val) => handleInlineUserUpdate(u.id, val)}
+                              displayClassName="font-semibold text-pixel-white text-base"
+                            />
+                          </td>
+                          <td className="px-4 py-3.5 text-pixel-lavender font-mono text-xs">{u.email}</td>
+                          <td className="px-4 py-3.5">
+                            <span className={`px-2.5 py-0.5 font-retro text-base border capitalize ${roleColor}`}>
+                              {u.role}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 text-pixel-lavender">
+                            {new Date(u.created_at).toLocaleDateString('id-ID')}
+                          </td>
+                          <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                            <Button
+                              onClick={() => handleOpenUserModal(u, true)}
+                              disabled={u.email === 'admin@sekolah.com'}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 hover:text-primary disabled:opacity-30"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              onClick={() => handleUserDelete(u.id, u.email)}
+                              disabled={u.email === 'admin@sekolah.com'}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-pixel-red hover:bg-pixel-red/15 hover:text-pixel-red disabled:opacity-30"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
+          </StickyTable>
+        </CardContent>
+      </Card>
 
  {/* --- MODAL TAMBAH/EDIT SISWA --- */}
  {isStudentModalOpen && (
