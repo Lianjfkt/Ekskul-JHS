@@ -2106,9 +2106,9 @@ export default function RecapManagement() {
     {/* ═══ TAB: Ringkasan Ekskul ═══════════════════════════════════════════ */}
     {activeTab === 'overview' && (
      <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-      <div className="overflow-x-auto">
+      <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
        <table className="w-full text-left border-collapse text-sm">
-        <thead>
+        <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
          <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
           <th className="p-4 pl-6">Ekstrakurikuler</th>
           <th className="p-4">Jenis</th>
@@ -2230,9 +2230,9 @@ export default function RecapManagement() {
 
        {/* Table */}
        <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
          <table className="w-full text-left border-collapse text-sm">
-          <thead>
+          <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
            <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
             <th className="p-4 pl-6">Ekstrakurikuler</th>
             <th className="p-4">Pelatih</th>
@@ -2479,9 +2479,9 @@ export default function RecapManagement() {
 
          {/* Student Table */}
          <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
            <table className="w-full text-left border-collapse text-sm">
-            <thead>
+            <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
              <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
               <th className="p-4 pl-6">Nama Siswa</th>
               <th className="p-4">NIS</th>
@@ -2644,9 +2644,9 @@ export default function RecapManagement() {
        </div>
 
        <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
          <table className="w-full text-left border-collapse text-sm">
-          <thead>
+          <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
            <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
             <th className="p-4 pl-6">Nama Siswa & NIS</th>
             <th className="p-4 text-center">Kelas</th>
@@ -2802,9 +2802,9 @@ export default function RecapManagement() {
        </div>
 
        <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
          <table className="w-full text-left border-collapse text-sm">
-          <thead>
+          <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
            <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
             <th className="p-4 pl-6">NIS</th>
             <th className="p-4">Nama Siswa</th>
@@ -2871,9 +2871,9 @@ export default function RecapManagement() {
     {/* ═══ TAB: Laporan Nilai Siswa ═════════════════════════════════════════ */}
     {activeTab === 'grades' && (
      <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-      <div className="overflow-x-auto">
+      <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
        <table className="w-full text-left border-collapse text-sm">
-        <thead>
+        <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
          <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
           <th className="p-4 pl-6">NIS</th>
           <th className="p-4">Nama Siswa</th>
@@ -2938,9 +2938,9 @@ export default function RecapManagement() {
     {/* ═══ TAB: Kehadiran Pelatih ═══════════════════════════════════════════ */}
     {activeTab === 'coachSessions' && (
      <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-      <div className="overflow-x-auto">
+      <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
        <table className="w-full text-left border-collapse text-sm">
-        <thead>
+        <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
          <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
           <th className="p-4 pl-6">Nama Pelatih</th>
           <th className="p-4">Email</th>
@@ -2995,9 +2995,9 @@ export default function RecapManagement() {
         </h3>
         <p className="text-xs text-pixel-lavender mt-1">Berdasarkan total sesi yang telah terlaksana. Tren dihitung dari perbandingan 3 bulan terakhir vs 3 bulan sebelumnya.</p>
        </div>
-       <div className="overflow-x-auto">
+       <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
         <table className="w-full text-left border-collapse text-sm">
-         <thead>
+         <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
           <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
            <th className="p-4 pl-6 text-center w-12">#</th>
            <th className="p-4">Ekstrakurikuler</th>
@@ -3103,9 +3103,9 @@ export default function RecapManagement() {
 
       {/* Tabel Evaluasi Pelatih */}
       <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-       <div className="overflow-x-auto">
+       <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
         <table className="w-full text-left border-collapse text-sm">
-         <thead>
+         <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
           <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold text-xs font-pixel uppercase tracking-wider">
            <th className="p-3">No</th>
            <th className="p-3">Pelatih</th>

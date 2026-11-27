@@ -8,12 +8,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { 
  ShieldAlert, Check, 
- Users, Save, Info, Search, X, CheckCheck
+ Users, Save, Info, CheckCheck
 } from 'lucide-react'
 import { toast } from '@/stores/toastStore'
 import { soundManager } from '@/utils/soundEffects'
 import XpFloat from '@/components/ui/XpFloat'
 import { cn } from '@/lib/utils'
+import { SmartToolbar } from '@/components/ui/SmartToolbar'
+import { StickyTable } from '@/components/ui/StickyTable'
+import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
 
 export default function CoachAttendances() {
  const { user } = useAuthStore()
@@ -31,9 +34,9 @@ export default function CoachAttendances() {
  const [selectedEkskul, setSelectedEkskul] = useState('')
  const [selectedSession, setSelectedSession] = useState('')
 
- // Attendance state: { [studentId]: { status: 'hadir'|'izin'|'alpha', notes: '' } }
  const [attendanceSheet, setAttendanceSheet] = useState({})
  const [searchTerm, setSearchTerm] = useState('')
+ const [filterStatus, setFilterStatus] = useState('')
  const [showXp, setShowXp] = useState(false)
 
  const handleMarkAllPresent = () => {
@@ -275,10 +278,25 @@ export default function CoachAttendances() {
  return acc
  }, { hadir: 0, izin: 0, alpha: 0 })
 
- const filteredStudents = students.filter(student => 
-    student.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    student.class?.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+ const filteredStudents = students.filter(student => {
+    const matchText = student.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      student.class?.toLowerCase().includes(searchTerm.toLowerCase())
+    const matchStatus = !filterStatus || (attendanceSheet[student.id]?.status || 'hadir') === filterStatus
+    return matchText && matchStatus
+  })
+
+ const {
+    visibleItems,
+    visibleCount,
+    totalCount,
+    hasMore,
+    loadMore,
+    showAll,
+    sentinelRef
+  } = useInfiniteScroll(filteredStudents, {
+    pageSize: 30,
+    resetDeps: [selectedSession, searchTerm, filterStatus]
+  })
 
  return (
  <div className="space-y-6">
@@ -367,17 +385,17 @@ export default function CoachAttendances() {
  {/* Summary Stats */}
  {selectedSession && students.length > 0 && (
  <div className="grid grid-cols-3 gap-4">
- <div className="p-4 rounded-none bg-pixel-green/10 border border-emerald-100 text-center">
+ <div className="p-4 rounded-none bg-pixel-green/10 border border-pixel-green/30 text-center">
  <span className="font-retro text-sm text-pixel-green uppercase">Hadir</span>
- <h4 className="text-2xl font-extrabold text-emerald-800 mt-1">{stats.hadir}</h4>
+ <h4 className="text-2xl font-extrabold text-pixel-green mt-1">{stats.hadir}</h4>
  </div>
- <div className="p-4 rounded-none bg-amber-50 border border-amber-100 text-center">
+ <div className="p-4 rounded-none bg-pixel-yellow/10 border border-pixel-yellow/30 text-center">
  <span className="font-retro text-sm text-pixel-orange uppercase">Izin</span>
- <h4 className="text-2xl font-extrabold text-amber-800 mt-1">{stats.izin}</h4>
+ <h4 className="text-2xl font-extrabold text-pixel-yellow mt-1">{stats.izin}</h4>
  </div>
- <div className="p-4 rounded-none bg-pixel-red/10 border border-rose-100 text-center">
+ <div className="p-4 rounded-none bg-pixel-red/10 border border-pixel-red/30 text-center">
  <span className="font-retro text-sm text-pixel-red uppercase">Alpha</span>
- <h4 className="text-2xl font-extrabold text-rose-800 mt-1">{stats.alpha}</h4>
+ <h4 className="text-2xl font-extrabold text-pixel-red mt-1">{stats.alpha}</h4>
  </div>
  </div>
  )}
@@ -393,40 +411,46 @@ export default function CoachAttendances() {
  </div>
  ) : (
  <Card className="border-pixel-gray/30 shadow-pixel-sm bg-pixel-panel overflow-hidden">
-      <div className="p-4 border-b border-pixel-gray/30 bg-pixel-navy/20 flex flex-col sm:flex-row gap-4 items-center justify-between">
-        <div className="relative w-full sm:max-w-xs">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-pixel-lavender" />
-          <Input
-            type="text"
-            placeholder="Cari nama atau kelas siswa..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9 pr-8 h-9 text-xs w-full bg-pixel-panel border-pixel-gray/30"
-          />
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm('')}
-              className="absolute right-3 top-2.5 text-pixel-lavender hover:text-pixel-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-        <div className="text-xs text-pixel-lavender">
-          Menampilkan {filteredStudents.length} dari {students.length} siswa
-        </div>
-      </div>
+      <SmartToolbar
+        searchQuery={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Cari nama atau kelas siswa..."
+        filteredCount={filteredStudents.length}
+        totalCount={students.length}
+        activeFilters={filterStatus ? [{
+          key: 'status',
+          label: 'Status',
+          value: filterStatus.toUpperCase(),
+          onRemove: () => setFilterStatus('')
+        }] : []}
+        onResetFilters={() => { setSearchTerm(''); setFilterStatus('') }}
+        filters={
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            aria-label="Filter status kehadiran"
+            className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="">Semua Status</option>
+            <option value="hadir">Hadir</option>
+            <option value="izin">Izin</option>
+            <option value="alpha">Alpha</option>
+          </select>
+        }
+      />
  <CardContent className="p-0">
- {/* Mobile scroll hint */}
- <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
- <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
- <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
- </div>
- <div className="overflow-x-auto">
+ <StickyTable
+   maxHeightClass="max-h-[calc(100vh-420px)] min-h-[280px]"
+   visibleCount={visibleCount}
+   totalCount={totalCount}
+   hasMore={hasMore}
+   onLoadMore={loadMore}
+   onShowAll={showAll}
+   sentinelRef={sentinelRef}
+ >
  <table className="w-full text-left border-collapse">
- <thead>
- <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+ <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+ <tr className="border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
  <th className="px-6 py-4 w-1/4">NIS</th>
  <th className="px-6 py-4 w-1/4">Nama Siswa</th>
  <th className="px-6 py-4 w-1/12">Kelas</th>
@@ -442,7 +466,7 @@ export default function CoachAttendances() {
                 </td>
               </tr>
             ) : (
-              filteredStudents.map(student => {
+              visibleItems.map(student => {
  const studentAtt = attendanceSheet[student.id] || { status: 'hadir', notes: '' }
  return (
  <tr key={student.id} className="pixel-table-row hover:bg-pixel-navy/40">
@@ -497,7 +521,7 @@ export default function CoachAttendances() {
  )}
  </tbody>
  </table>
- </div>
+ </StickyTable>
  </CardContent>
  </Card>
  )

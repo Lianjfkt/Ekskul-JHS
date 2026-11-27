@@ -260,7 +260,7 @@ export default function ParentGrades() {
        <select
         value={selectedSemester}
         onChange={e => setSelectedSemester(e.target.value)}
-        className="w-full text-sm border border-pixel-gray rounded-none px-3 py-2 text-pixel-peach bg-pixel-navy focus:outline-none focus:ring-2 focus:ring-violet-300"
+        className="w-full h-9 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
        >
         <option value="">Semua Semester</option>
         {semesters.map(s => (
@@ -438,7 +438,7 @@ export default function ParentGrades() {
        <select
         value={historyEkskulFilter}
         onChange={e => setHistoryEkskulFilter(e.target.value)}
-        className="text-sm border border-pixel-gray rounded-none px-3 py-2 text-pixel-peach bg-pixel-navy focus:outline-none focus:ring-2 focus:ring-violet-300"
+        className="h-9 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
        >
         <option value="">Semua Ekskul</option>
         {ekskulList.map(e => (

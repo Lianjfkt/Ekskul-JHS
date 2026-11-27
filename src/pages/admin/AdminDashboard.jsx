@@ -687,10 +687,10 @@ export default function AdminDashboard() {
                   Tidak ada siswa yang sesuai kriteria filter ini. Semua siswa sudah memiliki akun dan ekskul!
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-auto max-h-[calc(100vh-300px)] relative">
                   <table className="w-full text-left border-collapse font-retro text-lg">
-                    <thead>
-                      <tr className="border-b-3 border-pixel-gray bg-pixel-navy font-pixel text-[7px] text-pixel-lavender uppercase tracking-wider">
+                    <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                      <tr className="border-b-3 border-pixel-gray font-pixel text-[7px] text-pixel-lavender uppercase tracking-wider">
                         <th className="p-4">NIS</th>
                         <th className="p-4">Nama Lengkap</th>
                         <th className="p-4">Kelas</th>
@@ -1184,10 +1184,10 @@ export default function AdminDashboard() {
           )}
 
           <Card>
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[calc(100vh-300px)] relative">
               <table className="w-full text-left border-collapse font-retro text-lg">
-                <thead>
-                  <tr className="border-b-3 border-pixel-gray bg-pixel-navy font-pixel text-[7px] text-pixel-lavender uppercase tracking-wider">
+                <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                  <tr className="border-b-3 border-pixel-gray font-pixel text-[7px] text-pixel-lavender uppercase tracking-wider">
                     <th className="p-4">Waktu</th>
                     <th className="p-4">Pengguna</th>
                     <th className="p-4">Aksi</th>

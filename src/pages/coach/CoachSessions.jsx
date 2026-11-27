@@ -10,14 +10,14 @@ import PixelConfirmModal from '@/components/ui/PixelConfirmModal'
 import {
   Plus, Trash2, Edit2, CalendarDays,
   X, FileText, Trophy,
-  Search, ChevronLeft, ChevronRight, Users,
+  Search, Users,
 } from 'lucide-react'
 import { soundManager } from '@/utils/soundEffects'
+import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
 import { toast } from '@/stores/toastStore'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const ITEMS_PER_PAGE = 10
 const CLASS_GRADES = ['7', '8', '9']
 
 const DEFAULT_FORM = {
@@ -282,7 +282,6 @@ export default function CoachSessions() {
   // Search & filter
   const [searchQuery, setSearchQuery] = useState('')
   const [filterEkskul, setFilterEkskul] = useState('')
-  const [currentPage, setCurrentPage] = useState(1)
 
   // ── Effects ───────────────────────────────────────────────────────────────
 
@@ -300,11 +299,6 @@ export default function CoachSessions() {
       setEnrolledStudents([])
     }
   }, [form.extracurricular_id, form.is_special_training])
-
-  // Reset to page 1 whenever search/filter changes
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [searchQuery, filterEkskul])
 
   // ── Data Fetching ─────────────────────────────────────────────────────────
 
@@ -697,12 +691,18 @@ export default function CoachSessions() {
     })
   }, [sessions, filterEkskul, searchQuery])
 
-  const totalPages = Math.max(1, Math.ceil(filteredSessions.length / ITEMS_PER_PAGE))
-
-  const paginatedSessions = useMemo(() => {
-    const start = (currentPage - 1) * ITEMS_PER_PAGE
-    return filteredSessions.slice(start, start + ITEMS_PER_PAGE)
-  }, [filteredSessions, currentPage])
+  const {
+    visibleItems: visibleSessions,
+    visibleCount,
+    totalCount,
+    hasMore,
+    loadMore,
+    showAll,
+    sentinelRef
+  } = useInfiniteScroll(filteredSessions, {
+    pageSize: 30,
+    resetDeps: [filterEkskul, searchQuery]
+  })
 
   // ── Derived / computed ────────────────────────────────────────────────────
 
@@ -801,7 +801,7 @@ export default function CoachSessions() {
               <>
                 {/* ── Mobile Card List ──────────────────────────────── */}
                 <div className="md:hidden divide-y-2 divide-pixel-gray/30">
-                  {paginatedSessions.map(session => (
+                  {visibleSessions.map(session => (
                     <SessionCard
                       key={session.id}
                       session={session}
@@ -812,10 +812,10 @@ export default function CoachSessions() {
                 </div>
 
                 {/* ── Desktop Table ─────────────────────────────────── */}
-                <div className="hidden md:block overflow-x-auto">
+                <div className="hidden md:block overflow-auto max-h-[calc(100vh-340px)]">
                   <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-pixel-navy border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
+                    <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                      <tr className="border-b border-pixel-gray/30 font-retro text-base text-pixel-lavender uppercase tracking-wider">
                         <th className="px-6 py-4">Tanggal</th>
                         <th className="px-6 py-4">Ekstrakurikuler</th>
                         <th className="px-6 py-4">Pelatih Memimpin</th>
@@ -825,7 +825,7 @@ export default function CoachSessions() {
                       </tr>
                     </thead>
                     <tbody className="divide-y-2 divide-pixel-gray/30 text-sm text-pixel-peach">
-                      {paginatedSessions.map(session => (
+                      {visibleSessions.map(session => (
                         <SessionRow
                           key={session.id}
                           session={session}
@@ -837,34 +837,19 @@ export default function CoachSessions() {
                   </table>
                 </div>
 
-                {/* ── Pagination ────────────────────────────────────── */}
-                {totalPages > 1 && (
-                  <div className="flex items-center justify-between px-4 py-3 border-t border-pixel-gray/30">
-                    <span className="text-xs text-pixel-lavender font-mono">
-                      {filteredSessions.length} sesi &middot; Hal. {currentPage} / {totalPages}
+                <div ref={sentinelRef} className="h-1" />
+                {hasMore && (
+                  <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-3 bg-pixel-navy/70 border-t border-pixel-gray/30 text-pixel-lavender">
+                    <span className="font-retro text-base">
+                      Menampilkan <strong className="text-pixel-white">{visibleCount}</strong> dari{' '}
+                      <strong className="text-pixel-white">{totalCount}</strong> sesi
                     </span>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                        disabled={currentPage === 1}
-                        className="h-8 px-2 gap-1"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                        <span className="hidden sm:inline">Sebelumnya</span>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                        disabled={currentPage === totalPages}
-                        className="h-8 px-2 gap-1"
-                      >
-                        <span className="hidden sm:inline">Berikutnya</span>
-                        <ChevronRight className="w-4 h-4" />
-                      </Button>
-                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={loadMore} className="h-7 px-2.5 text-xs">
+                      Muat Lebih Banyak
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={showAll} className="h-7 px-2.5 text-xs text-pixel-yellow hover:text-pixel-white">
+                      Tampilkan Semua ({totalCount})
+                    </Button>
                   </div>
                 )}
               </>

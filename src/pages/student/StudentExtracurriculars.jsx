@@ -12,18 +12,18 @@ import {
 
 function StatusBadge({ status }) {
  if (status === 'active') return (
- <span className="inline-flex items-center gap-1 font-retro text-base px-2 py-0.5 rounded-none bg-emerald-100 text-pixel-green">
- <span className="w-1.5 h-1.5 rounded-none bg-pixel-green/100"></span> Aktif
+ <span className="inline-flex items-center gap-1 font-retro text-base px-2 py-0.5 rounded-none bg-pixel-green/15 border border-pixel-green/50 text-pixel-green">
+ <span className="w-1.5 h-1.5 rounded-none bg-pixel-green"></span> Aktif
  </span>
  )
  if (status === 'pending') return (
- <span className="inline-flex items-center gap-1 font-retro text-base px-2 py-0.5 rounded-none bg-amber-100 text-amber-700">
- <span className="w-1.5 h-1.5 rounded-none bg-amber-500 animate-pulse"></span> Menunggu Persetujuan
+ <span className="inline-flex items-center gap-1 font-retro text-base px-2 py-0.5 rounded-none bg-pixel-yellow/15 border border-pixel-yellow/50 text-pixel-yellow">
+ <span className="w-1.5 h-1.5 rounded-none bg-pixel-yellow animate-pulse"></span> Menunggu Persetujuan
  </span>
  )
  return (
- <span className="inline-flex items-center gap-1 font-retro text-base px-2 py-0.5 rounded-none bg-slate-100 text-pixel-lavender">
- <span className="w-1.5 h-1.5 rounded-none bg-slate-400"></span> Tidak Aktif
+ <span className="inline-flex items-center gap-1 font-retro text-base px-2 py-0.5 rounded-none bg-pixel-panel border border-pixel-gray/40 text-pixel-lavender">
+ <span className="w-1.5 h-1.5 rounded-none bg-pixel-gray"></span> Tidak Aktif
  </span>
  )
 }
@@ -397,7 +397,7 @@ export default function StudentExtracurriculars() {
  <Label htmlFor="gender" className="text-pixel-peach">Gender</Label>
  <select
  id="gender"
- className="flex h-10 w-full rounded-none border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="flex h-10 w-full rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-2 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  value={studentForm.gender}
  onChange={e => setStudentForm({...studentForm, gender: e.target.value})}
  >
@@ -433,7 +433,7 @@ export default function StudentExtracurriculars() {
  <select
  id="ekskul_select"
  required
- className="flex h-10 w-full rounded-none border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="flex h-10 w-full rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-2 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  value={selectedEkskulId}
  onChange={e => setSelectedEkskulId(e.target.value)}
  >
@@ -452,7 +452,7 @@ export default function StudentExtracurriculars() {
  <select
  id="semester"
  required
- className="flex h-10 w-full rounded-none border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none"
+ className="flex h-10 w-full rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-2 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  value={enrollForm.semester}
  onChange={e => setEnrollForm({...enrollForm, semester: e.target.value})}
  >

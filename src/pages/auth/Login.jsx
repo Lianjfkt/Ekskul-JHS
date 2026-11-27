@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
@@ -20,6 +20,12 @@ export default function Login() {
   const navigate = useNavigate()
   const { login } = useAuthStore()
   const [showPassword, setShowPassword] = useState(false)
+
+  const stars = useMemo(() => Array.from({ length: 20 }, (_, i) => ({
+    left: `${(i * 37 + 13) % 100}%`,
+    top: `${(i * 53 + 7) % 100}%`,
+    delay: `${((i * 19) % 20) / 10}s`,
+  })), [])
   
   const { register, handleSubmit, formState: { errors, isSubmitting }, setError } = useForm({
     resolver: zodResolver(loginSchema),
@@ -45,14 +51,14 @@ export default function Login() {
     <div className="relative flex min-h-screen items-center justify-center bg-pixel-navy pixel-bg-dots overflow-hidden px-4 py-12 sm:px-6 lg:px-8">
       {/* Pixel art decorative stars */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {[...Array(20)].map((_, i) => (
-          <div 
+        {stars.map((s, i) => (
+          <div
             key={i}
             className="absolute w-1 h-1 bg-pixel-white/30"
-            style={{ 
-              left: `${Math.random() * 100}%`, 
-              top: `${Math.random() * 100}%`,
-              animationDelay: `${Math.random() * 2}s`
+            style={{
+              left: s.left,
+              top: s.top,
+              animationDelay: s.delay,
             }}
           />
         ))}

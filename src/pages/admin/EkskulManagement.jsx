@@ -5,16 +5,18 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { 
-  Search, Plus, Trash2, Edit2, Activity, Calendar, User, 
+  Plus, Trash2, Edit2, Activity, Calendar, User, 
   X, Check, ShieldAlert, Power, PowerOff
 } from 'lucide-react'
 import { auditLogService } from '../../utils/auditLogService'
 import { useAuthStore } from '../../stores/authStore'
+import { SmartToolbar } from '@/components/ui/SmartToolbar'
 
 export default function EkskulManagement() {
   const { user } = useAuthStore()
   const [loading, setLoading] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [filterStatus, setFilterStatus] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
 
@@ -264,11 +266,14 @@ export default function EkskulManagement() {
     }
   }
 
-  const filteredEkskul = extracurriculars.filter(e => 
-    e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (e.description && e.description.toLowerCase().includes(searchQuery.toLowerCase())) ||
-    (e.coach && e.coach.full_name.toLowerCase().includes(searchQuery.toLowerCase()))
-  )
+  const filteredEkskul = extracurriculars.filter(e => {
+    const matchText = e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (e.description && e.description.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (e.coach && e.coach.full_name.toLowerCase().includes(searchQuery.toLowerCase()))
+    const matchStatus = !filterStatus ||
+      (filterStatus === 'active' ? e.is_active : !e.is_active)
+    return matchText && matchStatus
+  })
 
   return (
     <div className="space-y-6">
@@ -298,16 +303,32 @@ export default function EkskulManagement() {
       </div>
 
       {/* Search Bar */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-pixel-lavender w-5 h-5" />
-        <Input
-          type="text"
-          placeholder="Cari ekskul berdasarkan nama, deskripsi, atau nama pelatih..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="pl-10 h-11"
-        />
-      </div>
+      <SmartToolbar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari ekskul berdasarkan nama, deskripsi, atau nama pelatih..."
+        filteredCount={filteredEkskul.length}
+        totalCount={extracurriculars.length}
+        activeFilters={filterStatus ? [{
+          key: 'status',
+          label: 'Status',
+          value: filterStatus === 'active' ? 'Aktif' : 'Nonaktif',
+          onRemove: () => setFilterStatus('')
+        }] : []}
+        onResetFilters={() => { setSearchQuery(''); setFilterStatus('') }}
+        filters={
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            aria-label="Filter status ekskul"
+            className="h-10 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="">Semua Status</option>
+            <option value="active">Aktif</option>
+            <option value="inactive">Nonaktif</option>
+          </select>
+        }
+      />
 
       {/* Ekskul Grid */}
       {loading ? (
@@ -317,8 +338,19 @@ export default function EkskulManagement() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredEkskul.length === 0 ? (
-            <div className="col-span-full pixel-box-flat p-12 text-center font-retro text-lg text-pixel-lavender border-dashed">
-              Tidak ada ekstrakurikuler ditemukan.
+            <div className="col-span-full pixel-box-flat p-12 text-center border-dashed flex flex-col items-center gap-4">
+              <Activity className="w-12 h-12 text-pixel-lavender/50" />
+              <div>
+                <p className="font-retro text-lg text-pixel-lavender">Tidak ada ekstrakurikuler ditemukan.</p>
+                <p className="font-retro text-base text-pixel-lavender/60 mt-1">
+                  {filterStatus || searchQuery ? 'Coba ubah filter atau kata kunci pencarian.' : 'Mulai dengan membuat ekskul baru.'}
+                </p>
+              </div>
+              {!filterStatus && !searchQuery && (
+                <Button onClick={() => handleOpenModal()} className="gap-2">
+                  <Plus className="w-4 h-4" /> EKSKUL BARU
+                </Button>
+              )}
             </div>
           ) : (
             filteredEkskul.map(ekskul => (

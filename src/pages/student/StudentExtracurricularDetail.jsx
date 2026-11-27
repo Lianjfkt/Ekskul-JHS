@@ -230,7 +230,7 @@ export default function StudentExtracurricularDetail() {
  <select
  value={monthFilter}
  onChange={e => setMonthFilter(e.target.value)}
- className="text-xs border border-pixel-gray rounded-none px-2 py-1 text-pixel-peach focus:outline-none focus:ring-2 focus:ring-violet-300"
+ className="h-9 rounded-none border border-pixel-gray/50 bg-pixel-navy/70 px-3 py-1.5 text-sm font-retro text-pixel-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <option value="">Semua Bulan</option>
  {availableMonths.map(m => (

@@ -5,7 +5,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { User, Lock, Save, CheckCircle2, ShieldAlert } from 'lucide-react'
+import { User, Lock, Save, CheckCircle2, ShieldAlert, Loader2 } from 'lucide-react'
 
 export default function Profile() {
   const { user } = useAuthStore()
@@ -179,7 +179,7 @@ export default function Profile() {
                 disabled={isSaving || !newPassword}
                 className="w-full gap-2 mt-2 bg-pixel-green text-pixel-navy hover:brightness-110"
               >
-                <Save className="w-4 h-4" />
+                {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 {isSaving ? 'Menyimpan...' : 'Perbarui Password'}
               </Button>
             </form>

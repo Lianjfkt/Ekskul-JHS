@@ -1,12 +1,15 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabaseClient'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { 
-  ShieldAlert, AlertTriangle, CheckCircle, Search, 
+  ShieldAlert, AlertTriangle, CheckCircle,
   Bell, Download, RefreshCw, Calendar, ClipboardCheck, 
   GraduationCap, AlertCircle, Eye, X
 } from 'lucide-react'
+import { SmartToolbar } from '@/components/ui/SmartToolbar'
+import { StickyTable } from '@/components/ui/StickyTable'
+import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
 import { addKopSuratToPDF } from '../../utils/pdfHelper'
 import { isSessionApplicableToStudent, evaluateAttendanceRisk } from '../../utils/attendanceRiskEngine'
 import { matchesClass } from '../../utils/classHelper'
@@ -331,6 +334,19 @@ export default function ComplianceManagement() {
 
   const filteredItems = getFilteredData()
 
+  const {
+    visibleItems,
+    visibleCount,
+    totalCount,
+    hasMore,
+    loadMore,
+    showAll,
+    sentinelRef
+  } = useInfiniteScroll(filteredItems, {
+    pageSize: 30,
+    resetDeps: [activeTab, searchQuery, classFilter]
+  })
+
   // --- Action: Show detailed absence logs ---
   const handleShowAbsenceDetail = (studentId, ekskulId, studentName, ekskulName, type) => {
     const ekskulSessions = sessions.filter(s => s.extracurricular_id === ekskulId)
@@ -615,62 +631,56 @@ export default function ComplianceManagement() {
 
       {/* Main Table Filter & Controls */}
       <Card className="border-4 border-pixel-gray bg-pixel-panel rounded-none">
-        <CardHeader className="border-b-2 border-pixel-gray/30 bg-pixel-navy/20 pb-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex flex-1 gap-2 max-w-md">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pixel-lavender" />
-                <input
-                  type="text"
-                  placeholder="Cari siswa berdasarkan nama atau NIS..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-pixel-navy border-2 border-pixel-gray focus:border-pixel-blue outline-none font-retro text-lg text-pixel-white placeholder:text-pixel-lavender/50"
-                />
-              </div>
+        <SmartToolbar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Cari siswa berdasarkan nama atau NIS..."
+          filteredCount={filteredItems.length}
+          totalCount={filteredItems.length}
+          activeFilters={classFilter !== 'all' ? [{
+            key: 'class',
+            label: 'Kelas',
+            value: `Kelas ${classFilter}`,
+            onRemove: () => setClassFilter('all')
+          }] : []}
+          onResetFilters={() => { setSearchQuery(''); setClassFilter('all') }}
+          filters={
+            <div className="flex items-center gap-1.5">
+              {['all', '7', '8', '9'].map(c => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setClassFilter(c)}
+                  className={`font-pixel text-[7px] px-2.5 py-2 border-2 transition-all rounded-none ${
+                    classFilter === c
+                      ? 'bg-pixel-blue/20 border-pixel-blue text-pixel-blue'
+                      : 'border-pixel-gray text-pixel-lavender hover:border-pixel-gray-light'
+                  }`}
+                >
+                  {c === 'all' ? 'SEMUA' : `KLS ${c}`}
+                </button>
+              ))}
             </div>
-            
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Class Filter */}
-              <div className="flex items-center gap-2">
-                <span className="font-pixel text-[6px] text-pixel-lavender">KELAS:</span>
-                {['all', '7', '8', '9'].map(c => (
-                  <button
-                    key={c}
-                    onClick={() => setClassFilter(c)}
-                    className={`font-pixel text-[7px] px-2 py-1.5 border-2 transition-all rounded-none ${
-                      classFilter === c 
-                        ? 'bg-pixel-blue/20 border-pixel-blue text-pixel-blue'
-                        : 'border-pixel-gray text-pixel-lavender hover:border-pixel-gray-light'
-                    }`}
-                  >
-                    {c === 'all' ? 'SEMUA' : `KLS ${c}`}
-                  </button>
-                ))}
-              </div>
-
-              {/* Export buttons */}
-              {filteredItems.length > 0 && (
-                <div className="flex gap-2">
-                  <Button 
-                    variant="outline"
-                    onClick={exportToExcel}
-                    className="font-pixel text-[7px] text-pixel-green border-pixel-green hover:bg-pixel-green hover:text-pixel-navy rounded-none h-9 gap-1"
-                  >
-                    <Download className="w-3.5 h-3.5" /> EXCEL
-                  </Button>
-                  <Button 
-                    variant="outline"
-                    onClick={exportToPDF}
-                    className="font-pixel text-[7px] text-pixel-red border-pixel-red hover:bg-pixel-red hover:text-pixel-navy rounded-none h-9 gap-1"
-                  >
-                    <Download className="w-3.5 h-3.5" /> PDF
-                  </Button>
-                </div>
-              )}
+          }
+          rightActions={filteredItems.length > 0 ? (
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={exportToExcel}
+                className="font-pixel text-[7px] text-pixel-green border-pixel-green hover:bg-pixel-green hover:text-pixel-navy rounded-none h-9 gap-1"
+              >
+                <Download className="w-3.5 h-3.5" /> EXCEL
+              </Button>
+              <Button
+                variant="outline"
+                onClick={exportToPDF}
+                className="font-pixel text-[7px] text-pixel-red border-pixel-red hover:bg-pixel-red hover:text-pixel-navy rounded-none h-9 gap-1"
+              >
+                <Download className="w-3.5 h-3.5" /> PDF
+              </Button>
             </div>
-          </div>
-        </CardHeader>
+          ) : null}
+        />
 
         <CardContent className="p-0">
           {loading ? (
@@ -684,17 +694,18 @@ export default function ComplianceManagement() {
               <p className="text-base text-pixel-lavender/70 mt-1">Semua siswa mengikuti program dengan tertib sesuai filter saat ini.</p>
             </div>
           ) : (
-            <div>
-              {/* Mobile scroll hint */}
-              <div className="sm:hidden flex items-center justify-center gap-2 px-3 py-1.5 bg-pixel-navy/80 border-b border-pixel-gray/30 text-pixel-lavender">
-                <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">◀</span>
-                <span className="font-retro text-sm tracking-wider">GESER TABEL</span>
-                <span className="font-pixel text-[7px] text-pixel-yellow animate-pixel-blink">▶</span>
-              </div>
-              <div className="overflow-x-auto">
+            <StickyTable
+              maxHeightClass="max-h-[calc(100vh-380px)] min-h-[300px]"
+              visibleCount={visibleCount}
+              totalCount={totalCount}
+              hasMore={hasMore}
+              onLoadMore={loadMore}
+              onShowAll={showAll}
+              sentinelRef={sentinelRef}
+            >
               <table className="w-full text-left border-collapse font-retro text-lg">
-                <thead>
-                  <tr className="border-b-3 border-pixel-gray bg-pixel-navy font-pixel text-[7px] text-pixel-lavender uppercase tracking-wider">
+                <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+                  <tr className="border-b-3 border-pixel-gray font-pixel text-[7px] text-pixel-lavender uppercase tracking-wider">
                     <th className="p-4">Siswa</th>
                     <th className="p-4">Kelas / NIS</th>
                     {activeTab === 'schedule_conflicts' && (
@@ -736,7 +747,7 @@ export default function ComplianceManagement() {
                   </tr>
                 </thead>
                 <tbody className="divide-y-2 divide-pixel-gray/20">
-                  {filteredItems.map((item) => (
+                  {visibleItems.map((item) => (
                     <tr key={item.id} className="hover:bg-pixel-panel-light">
                       <td className="p-4 font-bold text-pixel-white">{item.full_name}</td>
                       <td className="p-4">
@@ -870,8 +881,7 @@ export default function ComplianceManagement() {
                   ))}
                 </tbody>
               </table>
-            </div>
-          </div>
+            </StickyTable>
           )}
         </CardContent>
       </Card>
