@@ -21,6 +21,7 @@ export default function StudentGradeHistoryModal({
     if (isOpen && student?.id && extracurricularId) {
       loadHistoryData()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, student?.id, extracurricularId])
 
   useEffect(() => {

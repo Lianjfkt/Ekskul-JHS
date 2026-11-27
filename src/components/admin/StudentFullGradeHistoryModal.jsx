@@ -34,6 +34,7 @@ export default function StudentFullGradeHistoryModal({
     if (isOpen && student?.id) {
       loadStudentData()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, student?.id])
 
   useEffect(() => {
