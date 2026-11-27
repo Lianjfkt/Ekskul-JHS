@@ -13,8 +13,6 @@ import {
 } from"@/components/ui/select"
 import { ClipboardCheck, Loader2, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
 import { addKopSuratToPDF } from '../../utils/pdfHelper'
 
 import '../../pages/student/calendar-overrides.css'
@@ -96,6 +94,10 @@ export default function ParentAttendance() {
 
  const exportPDF = async () => {
  if (!selectedChild || attendances.length === 0) return
+ const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+   import('jspdf'),
+   import('jspdf-autotable')
+ ])
  const doc = new jsPDF()
 
  const ekskulName = enrollments.find(e => e.id === selectedEkskul)?.name || 'Ekskul'

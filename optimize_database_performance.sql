@@ -12,6 +12,7 @@ RETURNS TEXT
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
   SELECT role FROM public.users WHERE id = auth.uid();
 $$;

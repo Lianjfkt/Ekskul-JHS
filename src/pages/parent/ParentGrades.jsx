@@ -9,8 +9,6 @@ import {
 } from 'recharts'
 import { GraduationCap, Filter, Loader2, TrendingUp, Download, History, Calendar, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
 import { addKopSuratToPDF } from '../../utils/pdfHelper'
 
 const SEMESTER_ORDER = {
@@ -126,6 +124,10 @@ export default function ParentGrades() {
   setExporting(true)
   setExportError('')
   try {
+   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+     import('jspdf'),
+     import('jspdf-autotable')
+   ])
    const doc = new jsPDF()
    const startY = await addKopSuratToPDF(doc, 'portrait')
 
@@ -169,6 +171,10 @@ export default function ParentGrades() {
   setExportCumulative(true)
   setExportError('')
   try {
+   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+     import('jspdf'),
+     import('jspdf-autotable')
+   ])
    const doc = new jsPDF()
    const startY = await addKopSuratToPDF(doc, 'portrait')
 

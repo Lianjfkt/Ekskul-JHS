@@ -13,6 +13,7 @@ CREATE OR REPLACE FUNCTION public.admin_update_user(
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER -- Hak akses bypass RLS
+SET search_path = public, pg_temp
 AS $$
 BEGIN
   -- Validasi pemanggil (harus admin)
@@ -56,6 +57,7 @@ CREATE OR REPLACE FUNCTION public.admin_delete_user(
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER -- Hak akses bypass RLS
+SET search_path = public, pg_temp
 AS $$
 BEGIN
   -- Validasi pemanggil (harus admin)

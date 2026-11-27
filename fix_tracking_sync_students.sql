@@ -27,6 +27,7 @@ CREATE OR REPLACE FUNCTION public.get_student_tracking_data()
 RETURNS SETOF public.student_tracking_result
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 BEGIN
     RETURN QUERY

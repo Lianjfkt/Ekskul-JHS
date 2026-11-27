@@ -14,6 +14,7 @@ CREATE OR REPLACE FUNCTION public.admin_create_user(
 RETURNS UUID
 LANGUAGE plpgsql
 SECURITY DEFINER -- Berjalan dengan hak akses bypass RLS/admin
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_user_id UUID;

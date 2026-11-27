@@ -19,10 +19,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts'
 import { useQuery } from '@tanstack/react-query'
-import { jsPDF } from 'jspdf'
-import 'jspdf-autotable'
 import { addKopSuratToPDF } from '../../utils/pdfHelper'
-import * as XLSX from 'xlsx'
 import { toast } from '@/stores/toastStore'
 import { soundManager } from '@/utils/soundEffects'
 
@@ -125,6 +122,8 @@ export default function AdminDashboard() {
   const class9Count = trackingStudents.filter(s => getGradeFromClass(s.class) === '9').length;
 
    const exportViolationsToPDF = async (filteredData) => {
+    const { jsPDF } = await import('jspdf')
+    await import('jspdf-autotable')
     const doc = new jsPDF()
     
     const startY = await addKopSuratToPDF(doc, 'portrait')
@@ -156,7 +155,8 @@ export default function AdminDashboard() {
     doc.save('Laporan_Pelanggaran_Ekskul_Wajib.pdf')
   }
 
-  const exportViolationsToExcel = (filteredData) => {
+  const exportViolationsToExcel = async (filteredData) => {
+    const XLSX = await import('xlsx')
     const tableData = filteredData.map((v, index) => ({
       'No': index + 1,
       'NIS': v.nis,

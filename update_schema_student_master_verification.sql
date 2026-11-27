@@ -33,6 +33,7 @@ CREATE OR REPLACE FUNCTION public.student_self_register(
 RETURNS UUID
 LANGUAGE plpgsql
 SECURITY DEFINER -- Berjalan bypass RLS untuk insert siswa & user baru
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_student_id UUID;

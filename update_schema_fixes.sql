@@ -14,6 +14,7 @@ CREATE OR REPLACE FUNCTION public.get_attendance_percentage(p_student_id UUID, p
 RETURNS NUMERIC
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     total_sessions INTEGER;
@@ -56,6 +57,7 @@ CREATE OR REPLACE FUNCTION public.admin_delete_user(
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER -- Hak akses bypass RLS
+SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_student_id UUID;

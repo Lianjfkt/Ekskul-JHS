@@ -130,6 +130,7 @@ CREATE OR REPLACE FUNCTION public.get_user_role()
 RETURNS TEXT
 LANGUAGE sql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
   SELECT role FROM public.users WHERE id = auth.uid();
 $$;
@@ -188,6 +189,7 @@ CREATE OR REPLACE FUNCTION public.get_attendance_percentage(p_student_id UUID, p
 RETURNS NUMERIC
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     total_sessions INTEGER;

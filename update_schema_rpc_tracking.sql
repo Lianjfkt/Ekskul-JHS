@@ -20,6 +20,7 @@ CREATE OR REPLACE FUNCTION public.get_student_tracking_data()
 RETURNS SETOF public.student_tracking_result
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 BEGIN
     RETURN QUERY
@@ -65,6 +66,7 @@ CREATE OR REPLACE FUNCTION public.get_ekskul_stats()
 RETURNS SETOF public.ekskul_stats_result
 LANGUAGE sql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
     SELECT 
         ex.name,

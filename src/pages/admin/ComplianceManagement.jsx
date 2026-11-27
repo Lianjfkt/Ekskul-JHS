@@ -7,13 +7,10 @@ import {
   Bell, Download, RefreshCw, Calendar, ClipboardCheck, 
   GraduationCap, AlertCircle, Eye, X
 } from 'lucide-react'
-import { jsPDF } from 'jspdf'
-import 'jspdf-autotable'
 import { addKopSuratToPDF } from '../../utils/pdfHelper'
 import { isSessionApplicableToStudent, evaluateAttendanceRisk } from '../../utils/attendanceRiskEngine'
 import { matchesClass } from '../../utils/classHelper'
 import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
-import * as XLSX from 'xlsx'
 
 export default function ComplianceManagement() {
   const [loading, setLoading] = useState(true)
@@ -396,7 +393,8 @@ export default function ComplianceManagement() {
   }
 
   // --- Exporting ---
-  const exportToExcel = () => {
+  const exportToExcel = async () => {
+    const XLSX = await import('xlsx')
     let sheetData = []
     let fileName = ''
     
@@ -465,6 +463,8 @@ export default function ComplianceManagement() {
   }
 
   const exportToPDF = async () => {
+    const { jsPDF } = await import('jspdf')
+    await import('jspdf-autotable')
     const doc = new jsPDF()
     let title = ''
     let headers = []
