@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { matchesClass } from '../../utils/classHelper'
 import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
-import { enrichGradeStats } from '../../utils/gradeUtils'
+import { enrichGradeStats, matchesSemesterFilter } from '../../utils/gradeUtils'
 import { supabase } from '../../lib/supabaseClient'
 import { 
  Card, 
@@ -1208,7 +1208,7 @@ export default function RecapManagement() {
 
      const matchEkskul = !selectedEkskul || ev.extracurricular_id === selectedEkskul
      const matchCoach = !selectedCoach || ev.coach_id === selectedCoach
-     const matchSemester = !selectedSemester || ev.semester === selectedSemester
+     const matchSemester = matchesSemesterFilter(ev.semester, selectedSemester)
      const matchAcademicYear = !selectedAcademicYear || ev.academic_year === selectedAcademicYear
 
      return matchSearch && matchEkskul && matchCoach && matchSemester && matchAcademicYear

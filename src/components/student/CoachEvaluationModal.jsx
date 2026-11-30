@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Star, ShieldCheck, X, Award, CheckCircle2 } from 'lucide-react'
 import { soundManager } from '@/utils/soundEffects'
 import { toast } from '@/stores/toastStore'
+import { getDefaultAcademicYear, getDefaultEvalSemester } from '../../utils/gradeUtils'
 
 const RATING_LABELS = {
   1: 'Kurang Sekali',
@@ -21,8 +22,8 @@ export default function CoachEvaluationModal({
   extracurricular,
   coach,
   studentId,
-  semester = 'Ganjil',
-  academicYear = '2024/2025',
+  semester = getDefaultEvalSemester(),
+  academicYear = getDefaultAcademicYear(),
   existingEvaluation = null,
   onSuccess
 }) {
@@ -60,7 +61,11 @@ export default function CoachEvaluationModal({
       return
     }
 
-    const coachId = coach?.id || extracurricular?.coach_id
+    const coachId =
+      coach?.id ||
+      extracurricular?.coach_id ||
+      extracurricular?.coach_id_2 ||
+      extracurricular?.coach_id_3
     if (!coachId) {
       setErrorMsg('Data pelatih tidak ditemukan pada ekstrakurikuler ini.')
       return

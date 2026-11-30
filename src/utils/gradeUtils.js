@@ -48,3 +48,106 @@ export function enrichGradeStats(grade) {
   const avg = calculateAvgScore(grade.attitude_score, grade.skill_score, grade.activity_score)
   return { avg, predikat: getPredikat(avg) }
 }
+
+/**
+ * Hitung tahun ajaran default: Juli-Des = tahun ajaran baru, Jan-Jun = tahun ajaran lama.
+ *
+ * @param {Date} [date]
+ * @returns {string} Contoh: '2026/2027'
+ */
+export function getDefaultAcademicYear(date = new Date()) {
+  const year = date.getFullYear()
+  return date.getMonth() >= 6 ? `${year}/${year + 1}` : `${year - 1}/${year}`
+}
+
+/**
+ * Tentukan sesi penilaian default berdasarkan bulan berjalan.
+ * Jul-Okt: Pertengahan Semester Ganjil, Nov-Des: Akhir Semester Ganjil,
+ * Jan-Mar: Pertengahan Semester Genap, Apr-Jun: Akhir Semester Genap.
+ *
+ * @param {Date} [date]
+ * @returns {string}
+ */
+export function getDefaultGradeSemester(date = new Date()) {
+  const month = date.getMonth()
+  if (month >= 6 && month <= 9) return 'Pertengahan Semester Ganjil'
+  if (month >= 10) return 'Akhir Semester Ganjil'
+  if (month >= 0 && month <= 2) return 'Pertengahan Semester Genap'
+  return 'Akhir Semester Genap'
+}
+
+/**
+ * Tentukan semester evaluasi default ('Ganjil' atau 'Genap') berdasarkan bulan berjalan.
+ *
+ * @param {Date} [date]
+ * @returns {'Ganjil'|'Genap'}
+ */
+export function getDefaultEvalSemester(date = new Date()) {
+  return date.getMonth() >= 6 ? 'Ganjil' : 'Genap'
+}
+
+/**
+ * Konversi string tahun ajaran 'YYYY/YYYY' menjadi rentang tanggal ISO (1 Juli - 30 Juni).
+ *
+ * @param {string} academicYear
+ * @returns {{ startDate: string, endDate: string } | null}
+ */
+export function getAcademicYearDateRange(academicYear) {
+  const match = /^\s*(\d{4})\/(\d{4})\s*$/.exec(academicYear || '')
+  if (!match) return null
+  return {
+    startDate: `${match[1]}-07-01`,
+    endDate: `${match[2]}-06-30`,
+  }
+}
+
+/**
+ * Cocokkan semester evaluasi ('Ganjil'/'Genap') dengan filter semester admin
+ * yang bisa berupa 'Ganjil', 'Pertengahan Semester Ganjil', 'Akhir Semester Ganjil', dll.
+ *
+ * @param {string} recordSemester
+ * @param {string} selectedFilter
+ * @returns {boolean}
+ */
+export function matchesSemesterFilter(recordSemester, selectedFilter) {
+  if (!selectedFilter) return true
+  if (recordSemester === selectedFilter) return true
+  const rec = (recordSemester || '').toLowerCase()
+  const sel = selectedFilter.toLowerCase()
+  if (rec === 'ganjil' && sel.includes('ganjil')) return true
+  if (rec === 'genap' && sel.includes('genap')) return true
+  return false
+}
+
+/**
+ * Buat kunci unik evaluasi pelatih per ekskul, semester, dan tahun ajaran.
+ *
+ * @param {string} extracurricularId
+ * @param {string} [semester]
+ * @param {string} [academicYear]
+ * @returns {string}
+ */
+export function getEvaluationKey(extracurricularId, semester = '', academicYear = '') {
+  return `${extracurricularId}_${semester}_${academicYear}`
+}
+
+/**
+ * Ambil pelatih utama yang tersedia dari data ekstrakurikuler (mendukung fallback coach 2 & 3).
+ *
+ * @param {object} ekskul
+ * @returns {{ id: string, full_name: string } | null}
+ */
+export function resolvePrimaryCoach(ekskul) {
+  if (!ekskul) return null
+  const candidates = [
+    { obj: ekskul.coach, id: ekskul.coach?.id || ekskul.coach_id },
+    { obj: ekskul.coach2, id: ekskul.coach2?.id || ekskul.coach_id_2 },
+    { obj: ekskul.coach3, id: ekskul.coach3?.id || ekskul.coach_id_3 },
+  ]
+  const found = candidates.find((c) => Boolean(c.id))
+  if (!found) return null
+  return {
+    id: found.id,
+    full_name: found.obj?.full_name || 'Pelatih Ekskul',
+  }
+}

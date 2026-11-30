@@ -5,7 +5,13 @@ import { useStudentProfile } from '../../hooks/useStudentProfile'
 import { supabase } from '../../lib/supabaseClient'
 import AnnouncementBanner from '../../components/shared/AnnouncementBanner'
 import { evaluateAttendanceRisk, isSessionApplicableToStudent } from '../../utils/attendanceRiskEngine'
-import { enrichGradeStats } from '../../utils/gradeUtils'
+import {
+  enrichGradeStats,
+  getDefaultAcademicYear,
+  getDefaultEvalSemester,
+  getEvaluationKey,
+  resolvePrimaryCoach,
+} from '../../utils/gradeUtils'
 import { 
   Waves, CalendarDays, Clock, ChevronRight, 
   TrendingUp, AlertCircle, CheckCircle2,
@@ -85,8 +91,8 @@ export default function StudentDashboard() {
         .from('enrollments')
         .select(`
           id, semester, academic_year, status,
-          extracurriculars(id, name, schedule, description, coach_id, is_mandatory, mandatory_class,
-            coach:coach_id(full_name), coach2:coach_id_2(full_name), coach3:coach_id_3(full_name)
+          extracurriculars(id, name, schedule, description, coach_id, coach_id_2, coach_id_3, is_mandatory, mandatory_class,
+            coach:coach_id(id, full_name), coach2:coach_id_2(id, full_name), coach3:coach_id_3(id, full_name)
           )
         `)
         .eq('student_id', studentId)
@@ -167,10 +173,11 @@ export default function StudentDashboard() {
       const evalData = evalRes?.data || []
       const upcomingData = upcomingRes.data || []
 
-      // In-memory grouping for evaluations
+      // In-memory grouping for evaluations per (ekskul, semester, academic_year)
       const evalMap = {}
       evalData.forEach((ev) => {
-        evalMap[ev.extracurricular_id] = ev
+        const key = getEvaluationKey(ev.extracurricular_id, ev.semester, ev.academic_year)
+        evalMap[key] = ev
       })
       setEvaluations(evalMap)
 
@@ -299,7 +306,7 @@ export default function StudentDashboard() {
          </div>
          <div>
            <h2 className="font-pixel text-[11px] text-pixel-white tracking-wide">
-             Evaluasi Pelatih Ekskul (Semester 1)
+             Evaluasi Pelatih Ekskul (Semester {getDefaultEvalSemester()})
            </h2>
            <p className="text-xs text-pixel-lavender font-retro">
              Beri penilaian dan masukan anonim untuk pelatih kamu di akhir semester ini!
@@ -315,12 +322,11 @@ export default function StudentDashboard() {
        {enrollments.map((enr) => {
          const ekskul = enr.extracurriculars
          if (!ekskul) return null
-         const evalItem = evaluations[ekskul.id]
-         const coachName =
-           ekskul.coach?.full_name ||
-           ekskul.coach2?.full_name ||
-           ekskul.coach3?.full_name ||
-           'Pelatih Belum Ditentukan'
+         const evalSemester = enr.semester || getDefaultEvalSemester()
+         const evalAcademicYear = enr.academic_year || getDefaultAcademicYear()
+         const evalItem = evaluations[getEvaluationKey(ekskul.id, evalSemester, evalAcademicYear)]
+         const primaryCoach = resolvePrimaryCoach(ekskul)
+         const coachName = primaryCoach?.full_name || 'Pelatih Belum Ditentukan'
 
          return (
            <div
@@ -357,10 +363,10 @@ export default function StudentDashboard() {
                  onClick={() => {
                    setSelectedEvalItem({
                      extracurricular: ekskul,
-                     coach: ekskul.coach || { id: ekskul.coach_id, full_name: coachName },
+                     coach: primaryCoach,
                      existingEvaluation: evalItem || null,
-                     semester: enr.semester || 'Ganjil',
-                     academicYear: enr.academic_year || '2024/2025'
+                     semester: evalSemester,
+                     academicYear: evalAcademicYear
                    })
                    setIsEvalModalOpen(true)
                  }}
@@ -529,9 +535,14 @@ export default function StudentDashboard() {
       academicYear={selectedEvalItem.academicYear}
       existingEvaluation={selectedEvalItem.existingEvaluation}
       onSuccess={(savedEval) => {
+        const key = getEvaluationKey(
+          selectedEvalItem.extracurricular.id,
+          selectedEvalItem.semester,
+          selectedEvalItem.academicYear
+        )
         setEvaluations((prev) => ({
           ...prev,
-          [selectedEvalItem.extracurricular.id]: savedEval
+          [key]: savedEval
         }))
       }}
     />

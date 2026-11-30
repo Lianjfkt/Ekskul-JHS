@@ -13,6 +13,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer
 } from 'recharts'
 import { isSessionApplicableToStudent, evaluateAttendanceRisk } from '../../utils/attendanceRiskEngine'
+import { getDefaultAcademicYear, getDefaultEvalSemester } from '../../utils/gradeUtils'
 import { soundManager } from '../../utils/soundEffects'
 
 export default function CoachDashboard() {
@@ -180,12 +181,16 @@ export default function CoachDashboard() {
         }))
       }
 
-      // Fetch coach evaluations (Anonim - tanpa profil/identitas siswa)
+      // Fetch coach evaluations (Anonim - tanpa profil/identitas siswa) untuk periode aktif
       try {
+        const currentEvalSemester = getDefaultEvalSemester()
+        const currentAcademicYear = getDefaultAcademicYear()
         const { data: evals } = await supabase
           .from('coach_evaluations')
           .select('id, rating, feedback, semester, academic_year, created_at, extracurricular_id, extracurriculars(name)')
           .eq('coach_id', user.id)
+          .eq('semester', currentEvalSemester)
+          .eq('academic_year', currentAcademicYear)
           .order('created_at', { ascending: false })
 
         if (evals) {
@@ -487,7 +492,7 @@ export default function CoachDashboard() {
             <div>
               <h2 className="font-pixel text-xs pixel-text-shadow leading-loose text-pixel-white flex items-center gap-2">
                 <Award className="w-5 h-5 text-pixel-yellow" />
-                Evaluasi & Ulasan Siswa (Semester 1)
+                Evaluasi & Ulasan Siswa (Semester {getDefaultEvalSemester()} {getDefaultAcademicYear()})
               </h2>
               <p className="text-xs text-pixel-lavender font-retro">
                 Ulasan dan tingkat kepuasan siswa terhadap proses latihan. Semua identitas siswa bersifat rahasia/anonim.

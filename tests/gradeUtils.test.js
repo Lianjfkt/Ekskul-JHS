@@ -1,6 +1,17 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { calculateAvgScore, getPredikat, enrichGradeStats } from '../src/utils/gradeUtils.js'
+import {
+  calculateAvgScore,
+  getPredikat,
+  enrichGradeStats,
+  getDefaultAcademicYear,
+  getDefaultGradeSemester,
+  getDefaultEvalSemester,
+  getAcademicYearDateRange,
+  matchesSemesterFilter,
+  getEvaluationKey,
+  resolvePrimaryCoach,
+} from '../src/utils/gradeUtils.js'
 
 describe('gradeUtils', () => {
   describe('calculateAvgScore', () => {
@@ -57,6 +68,63 @@ describe('gradeUtils', () => {
       const result = enrichGradeStats({ attitude_score: null, skill_score: null, activity_score: null })
       assert.equal(result.avg, 0)
       assert.equal(result.predikat, 'D')
+    })
+  })
+
+  describe('semester & academic year helpers', () => {
+    it('menghitung tahun ajaran dan semester default dengan benar', () => {
+      const nov2026 = new Date(2026, 10, 30)
+      assert.equal(getDefaultAcademicYear(nov2026), '2026/2027')
+      assert.equal(getDefaultGradeSemester(nov2026), 'Akhir Semester Ganjil')
+      assert.equal(getDefaultEvalSemester(nov2026), 'Ganjil')
+
+      const aug2026 = new Date(2026, 7, 15)
+      assert.equal(getDefaultGradeSemester(aug2026), 'Pertengahan Semester Ganjil')
+
+      const feb2027 = new Date(2027, 1, 10)
+      assert.equal(getDefaultAcademicYear(feb2027), '2026/2027')
+      assert.equal(getDefaultGradeSemester(feb2027), 'Pertengahan Semester Genap')
+      assert.equal(getDefaultEvalSemester(feb2027), 'Genap')
+
+      const may2027 = new Date(2027, 4, 20)
+      assert.equal(getDefaultGradeSemester(may2027), 'Akhir Semester Genap')
+    })
+
+    it('mengkonversi tahun ajaran ke rentang tanggal ISO', () => {
+      assert.deepEqual(getAcademicYearDateRange('2026/2027'), {
+        startDate: '2026-07-01',
+        endDate: '2027-06-30',
+      })
+      assert.equal(getAcademicYearDateRange('invalid'), null)
+    })
+
+    it('mencocokkan filter semester evaluasi dengan filter admin', () => {
+      assert.equal(matchesSemesterFilter('Ganjil', ''), true)
+      assert.equal(matchesSemesterFilter('Ganjil', 'Ganjil'), true)
+      assert.equal(matchesSemesterFilter('Ganjil', 'Akhir Semester Ganjil'), true)
+      assert.equal(matchesSemesterFilter('Ganjil', 'Pertengahan Semester Ganjil'), true)
+      assert.equal(matchesSemesterFilter('Ganjil', 'Akhir Semester Genap'), false)
+      assert.equal(matchesSemesterFilter('Genap', 'Akhir Semester Genap'), true)
+    })
+
+    it('membuat kunci evaluasi per ekskul, semester, dan tahun ajaran', () => {
+      assert.equal(getEvaluationKey('eks-1', 'Ganjil', '2026/2027'), 'eks-1_Ganjil_2026/2027')
+    })
+
+    it('memilih pelatih utama dengan fallback coach_id_2 dan coach_id_3', () => {
+      assert.deepEqual(
+        resolvePrimaryCoach({ coach: { id: 'c1', full_name: 'Coach 1' }, coach_id_2: 'c2' }),
+        { id: 'c1', full_name: 'Coach 1' }
+      )
+      assert.deepEqual(
+        resolvePrimaryCoach({ coach_id: null, coach2: { id: 'c2', full_name: 'Coach 2' } }),
+        { id: 'c2', full_name: 'Coach 2' }
+      )
+      assert.deepEqual(
+        resolvePrimaryCoach({ coach_id_3: 'c3' }),
+        { id: 'c3', full_name: 'Pelatih Ekskul' }
+      )
+      assert.equal(resolvePrimaryCoach({}), null)
     })
   })
 })

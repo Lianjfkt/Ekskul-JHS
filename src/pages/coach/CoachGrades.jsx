@@ -16,14 +16,11 @@ import { SmartToolbar } from '@/components/ui/SmartToolbar'
 import { StickyTable } from '@/components/ui/StickyTable'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
 import { useRowSelection } from '@/hooks/useRowSelection'
-
-// Auto-hitung tahun ajaran: Juli-Des = tahun ajaran baru, Jan-Jun = tahun ajaran lama
-// Didefinisikan di luar komponen agar tidak dibuat ulang setiap render.
-function getDefaultAcademicYear() {
-  const now = new Date()
-  const year = now.getFullYear()
-  return now.getMonth() >= 6 ? `${year}/${year + 1}` : `${year - 1}/${year}`
-}
+import {
+  getDefaultAcademicYear,
+  getDefaultGradeSemester,
+  getAcademicYearDateRange,
+} from '../../utils/gradeUtils'
 
 export default function CoachGrades() {
  const { user } = useAuthStore()
@@ -36,11 +33,12 @@ export default function CoachGrades() {
  // Selection States
  const [managedEkskuls, setManagedEkskuls] = useState([])
  const [selectedEkskul, setSelectedEkskul] = useState('')
- const [selectedSemester, setSelectedSemester] = useState('Pertengahan Semester Ganjil')
+ const [selectedSemester, setSelectedSemester] = useState(getDefaultGradeSemester)
  const [selectedAcademicYear, setSelectedAcademicYear] = useState(getDefaultAcademicYear)
 
  // Data States
  const [students, setStudents] = useState([])
+ const [existingGradeStudentIds, setExistingGradeStudentIds] = useState(() => new Set())
  
   // Grades sheet state: { [studentId]: { attitude_score: '', skill_score: '', activity_score: '', notes: '' } }
   const [gradesSheet, setGradesSheet] = useState({})
@@ -91,25 +89,41 @@ export default function CoachGrades() {
  setErrorMsg('')
  setSuccessMsg('')
  try {
- // 1. Get all students active in the extracurricular
+ // 1. Get all students active in the extracurricular (deduplicated by student_id)
  const { data: enrollments, error: enErr } = await supabase
  .from('enrollments')
  .select(`
  student_id,
+ academic_year,
  student:student_id (id, nis, full_name, class)
  `)
  .eq('extracurricular_id', ekskulId)
  .eq('status', 'active')
  if (enErr) throw enErr
  
- const studentList = enrollments ? enrollments.map(e => e.student) : []
+ const studentMap = new Map()
+ ;(enrollments || []).forEach((e) => {
+   if (!e.student?.id) return
+   const existing = studentMap.get(e.student.id)
+   if (!existing || e.academic_year === academicYear) {
+     studentMap.set(e.student.id, e.student)
+   }
+ })
+ const studentList = Array.from(studentMap.values())
 
- // 1.1 Fetch sessions to calculate attendance percentage dynamically
+ // 1.1 Fetch sessions within academic year to calculate attendance percentage dynamically
  // Only count sessions that have been filled (isFilled = at least one attendance record)
- const { data: sessionsData } = await supabase
+ let sessionsQuery = supabase
  .from('sessions')
  .select('id, is_special_training, target_class')
  .eq('extracurricular_id', ekskulId)
+ const dateRange = getAcademicYearDateRange(academicYear)
+ if (dateRange) {
+   sessionsQuery = sessionsQuery
+     .gte('session_date', dateRange.startDate)
+     .lte('session_date', dateRange.endDate)
+ }
+ const { data: sessionsData } = await sessionsQuery
 
  const sessionIds = (sessionsData || []).map(s => s.id)
  let attendancesData = []
@@ -165,9 +179,11 @@ export default function CoachGrades() {
 
  // Map existing records to the sheet, default empty scores
  const sheet = {}
+ const loadedIds = new Set()
  enrichedStudents.forEach(student => {
  const record = gradesData?.find(r => r.student_id === student.id)
  if (record) {
+ loadedIds.add(student.id)
  sheet[student.id] = {
  attitude_score: record.attitude_score !== null ? record.attitude_score.toString() : '',
  skill_score: record.skill_score !== null ? record.skill_score.toString() : '',
@@ -183,6 +199,7 @@ export default function CoachGrades() {
  }
  }
  })
+ setExistingGradeStudentIds(loadedIds)
  setGradesSheet(sheet)
 
  } catch (err) {
@@ -343,14 +360,20 @@ export default function CoachGrades() {
 
  try {
  // Upsert nilai — atomik: update jika sudah ada, insert jika baru.
- // Requires unique constraint: UNIQUE (student_id, extracurricular_id, semester, academic_year)
- const recordsToUpsert = students.map(student => {
+ // Skip siswa yang belum diisi nilainya sama sekali (kecuali sudah punya record sebelumnya).
+ const recordsToUpsert = students
+ .map(student => {
  const sheet = gradesSheet[student.id] || {}
 
- // Parse score strings to integers or set to null
- const att = sheet.attitude_score !== '' ? parseInt(sheet.attitude_score) : null
- const sk = sheet.skill_score !== '' ? parseInt(sheet.skill_score) : null
- const act = sheet.activity_score !== '' ? parseInt(sheet.activity_score) : null
+ const att = sheet.attitude_score !== '' ? parseInt(sheet.attitude_score, 10) : null
+ const sk = sheet.skill_score !== '' ? parseInt(sheet.skill_score, 10) : null
+ const act = sheet.activity_score !== '' ? parseInt(sheet.activity_score, 10) : null
+ const notes = (sheet.notes || '').trim()
+
+ const hasContent = att !== null || sk !== null || act !== null || notes !== ''
+ if (!hasContent && !existingGradeStudentIds.has(student.id)) {
+   return null
+ }
 
  return {
  student_id: student.id,
@@ -365,13 +388,23 @@ export default function CoachGrades() {
  graded_at: new Date().toISOString()
  }
  })
+ .filter(Boolean)
 
- if (recordsToUpsert.length > 0) {
+ if (recordsToUpsert.length === 0) {
+ toast.info('Belum ada nilai yang diisi untuk disimpan.')
+ return
+ }
+
  const { error: upsertError } = await supabase
  .from('grades')
  .upsert(recordsToUpsert, { onConflict: 'student_id,extracurricular_id,semester,academic_year' })
  if (upsertError) throw upsertError
- }
+
+ setExistingGradeStudentIds((prev) => {
+   const next = new Set(prev)
+   recordsToUpsert.forEach((r) => next.add(r.student_id))
+   return next
+ })
 
  setSuccessMsg('Nilai perkembangan siswa berhasil disimpan.')
  setShowXp(true)
