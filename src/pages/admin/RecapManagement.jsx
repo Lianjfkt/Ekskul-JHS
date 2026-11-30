@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { matchesClass } from '../../utils/classHelper'
 import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
-import { enrichGradeStats, matchesSemesterFilter } from '../../utils/gradeUtils'
+import { enrichGradeStats, matchesSemesterFilter, getDefaultEvalSemester, getDefaultAcademicYear } from '../../utils/gradeUtils'
 import { supabase } from '../../lib/supabaseClient'
 import { 
  Card, 
@@ -31,7 +31,6 @@ import {
  TrendingDown,
  Minus,
  RefreshCw,
- Award,
  Star,
  Trash2,
  History
@@ -349,6 +348,7 @@ export default function RecapManagement() {
  const [warningLevelFilter, setWarningLevelFilter] = useState('') // 'TEGURAN' | 'PERINGATAN' | ''
  const [trackingStartDate, setTrackingStartDate] = useState(getMondayOfCurrentWeek())
  const [trackingEndDate, setTrackingEndDate] = useState(getSundayOfCurrentWeek())
+ const [evalViewMode, setEvalViewMode] = useState('submitted') // 'submitted' | 'pending'
 
  const hasActiveFilters = Boolean(
    searchQuery ||
@@ -1197,6 +1197,15 @@ export default function RecapManagement() {
   )
  }
 
+ const targetEvalSemester = useMemo(() => {
+   if (!selectedSemester) return getDefaultEvalSemester()
+   return selectedSemester.toLowerCase().includes('genap') ? 'Genap' : 'Ganjil'
+ }, [selectedSemester])
+
+ const targetEvalAcademicYear = useMemo(() => {
+   return selectedAcademicYear || getDefaultAcademicYear()
+ }, [selectedAcademicYear])
+
  const filteredCoachEvaluations = useMemo(() => {
    return coachEvaluations.filter((ev) => {
      const matchSearch =
@@ -1204,18 +1213,144 @@ export default function RecapManagement() {
        ev.coach?.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
        ev.extracurricular?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
        ev.student?.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+       ev.student?.nis?.toLowerCase().includes(searchQuery.toLowerCase()) ||
        ev.feedback?.toLowerCase().includes(searchQuery.toLowerCase())
 
      const matchEkskul = !selectedEkskul || ev.extracurricular_id === selectedEkskul
      const matchCoach = !selectedCoach || ev.coach_id === selectedCoach
+     const matchClass = !selectedClass || matchesClass(ev.student?.class, selectedClass)
      const matchSemester = matchesSemesterFilter(ev.semester, selectedSemester)
      const matchAcademicYear = !selectedAcademicYear || ev.academic_year === selectedAcademicYear
 
-     return matchSearch && matchEkskul && matchCoach && matchSemester && matchAcademicYear
+     return matchSearch && matchEkskul && matchCoach && matchClass && matchSemester && matchAcademicYear
    })
- }, [coachEvaluations, searchQuery, selectedEkskul, selectedCoach, selectedSemester, selectedAcademicYear])
+ }, [coachEvaluations, searchQuery, selectedEkskul, selectedCoach, selectedClass, selectedSemester, selectedAcademicYear])
+
+ const { pendingCoachEvaluations, evalTrackingStats } = useMemo(() => {
+   const ekskulMap = new Map(extracurriculars.map((e) => [e.id, e]))
+
+   const submittedKeys = new Set()
+   coachEvaluations.forEach((ev) => {
+     if (
+       matchesSemesterFilter(ev.semester, targetEvalSemester) &&
+       ev.academic_year === targetEvalAcademicYear
+     ) {
+       submittedKeys.add(`${ev.student_id}::${ev.extracurricular_id}`)
+     }
+   })
+
+   const pending = []
+   let totalTarget = 0
+   let totalSubmitted = 0
+   const q = searchQuery.trim().toLowerCase()
+
+   enrollments.forEach((enr) => {
+     if (!enr.student_id || !enr.extracurricular_id) return
+     const ekskul = ekskulMap.get(enr.extracurricular_id)
+     if (!ekskul) return
+
+     const coachNames = [ekskul.coach?.full_name, ekskul.coach2?.full_name, ekskul.coach3?.full_name]
+       .filter(Boolean)
+       .join(', ') || '-'
+
+     const matchEkskul = !selectedEkskul || enr.extracurricular_id === selectedEkskul
+     const matchCoach =
+       !selectedCoach ||
+       ekskul.coach_id === selectedCoach ||
+       ekskul.coach_id_2 === selectedCoach ||
+       ekskul.coach_id_3 === selectedCoach
+     const matchClass = !selectedClass || matchesClass(enr.student?.class, selectedClass)
+
+     if (!matchEkskul || !matchCoach || !matchClass) return
+
+     totalTarget += 1
+     const isSubmitted = submittedKeys.has(`${enr.student_id}::${enr.extracurricular_id}`)
+     if (isSubmitted) {
+       totalSubmitted += 1
+       return
+     }
+
+     const studentName = enr.student?.full_name || 'Siswa'
+     const studentNis = enr.student?.nis || '-'
+     const studentClass = enr.student?.class || '-'
+     const ekskulName = ekskul.name || 'Ekskul'
+
+     const matchSearch =
+       !q ||
+       studentName.toLowerCase().includes(q) ||
+       studentNis.toLowerCase().includes(q) ||
+       studentClass.toLowerCase().includes(q) ||
+       ekskulName.toLowerCase().includes(q) ||
+       coachNames.toLowerCase().includes(q)
+
+     if (matchSearch) {
+       pending.push({
+         id: `${enr.student_id}-${enr.extracurricular_id}`,
+         student_id: enr.student_id,
+         extracurricular_id: enr.extracurricular_id,
+         studentName,
+         studentNis,
+         studentClass,
+         ekskulName,
+         coachNames,
+         semester: targetEvalSemester,
+         academicYear: targetEvalAcademicYear
+       })
+     }
+   })
+
+   pending.sort((a, b) =>
+     a.studentClass.localeCompare(b.studentClass) ||
+     a.studentName.localeCompare(b.studentName) ||
+     a.ekskulName.localeCompare(b.ekskulName)
+   )
+
+   const totalPending = Math.max(0, totalTarget - totalSubmitted)
+   const completionPct = totalTarget > 0 ? Math.round((totalSubmitted / totalTarget) * 100) : 0
+
+   return {
+     pendingCoachEvaluations: pending,
+     evalTrackingStats: {
+       totalTarget,
+       totalSubmitted,
+       totalPending,
+       completionPct
+     }
+   }
+ }, [
+   enrollments,
+   extracurriculars,
+   coachEvaluations,
+   targetEvalSemester,
+   targetEvalAcademicYear,
+   selectedEkskul,
+   selectedCoach,
+   selectedClass,
+   searchQuery
+ ])
 
  const exportEvaluationsToExcel = () => {
+   if (evalViewMode === 'pending') {
+     const rows = pendingCoachEvaluations.map((item, idx) => [
+       idx + 1,
+       item.studentNis,
+       item.studentName,
+       item.studentClass,
+       item.ekskulName,
+       item.coachNames,
+       item.semester,
+       item.academicYear,
+       'Belum Mengisi'
+     ])
+     exportToExcel(
+       rows,
+       ['No', 'NIS', 'Nama Siswa', 'Kelas', 'Ekstrakurikuler', 'Pelatih', 'Semester', 'Tahun Ajaran', 'Status'],
+       'Belum Evaluasi Pelatih',
+       `siswa_belum_evaluasi_pelatih_${targetEvalSemester.toLowerCase()}_${targetEvalAcademicYear.replace('/', '-')}.xlsx`
+     )
+     return
+   }
+
    const rows = filteredCoachEvaluations.map((ev, idx) => [
      idx + 1,
      ev.coach?.full_name || 'Pelatih',
@@ -1876,6 +2011,10 @@ export default function RecapManagement() {
          <option value="">Semua Ekskul</option>
          {extracurriculars.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
         </select>
+        <select value={selectedClass} onChange={e => setSelectedClass(e.target.value)} className="text-sm border border-pixel-gray rounded-none px-3 py-2 bg-pixel-panel text-pixel-peach focus:outline-none focus:ring-2 focus:ring-indigo-300">
+         <option value="">Semua Kelas</option>
+         {classList.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
         <select value={selectedSemester} onChange={e => setSelectedSemester(e.target.value)} className="text-sm border border-pixel-gray rounded-none px-3 py-2 bg-pixel-panel text-pixel-peach focus:outline-none focus:ring-2 focus:ring-indigo-300">
          <option value="">Semua Semester</option>
          {semesters.map(s => <option key={s} value={s}>Semester {s}</option>)}
@@ -2065,7 +2204,7 @@ export default function RecapManagement() {
         (activeTab === 'coachSessions' && coachSessionReportRows.length === 0) ||
         (activeTab === 'warnings' && warningRows.length === 0) ||
         (activeTab === 'activity' && ekskulActivityRanking.length === 0) ||
-        (activeTab === 'coachEvaluations' && filteredCoachEvaluations.length === 0)
+        (activeTab === 'coachEvaluations' && (evalViewMode === 'pending' ? pendingCoachEvaluations.length === 0 : filteredCoachEvaluations.length === 0))
        }
        className="bg-indigo-600 hover:bg-indigo-700 text-pixel-white shadow-pixel-sm flex items-center gap-2 w-full md:w-auto"
       >
@@ -2087,7 +2226,7 @@ export default function RecapManagement() {
            activeTab === 'coachSessions' ? coachSessionReportRows.length :
            activeTab === 'warnings' ? warningRows.length :
            activeTab === 'activity' ? ekskulActivityRanking.length :
-           activeTab === 'coachEvaluations' ? filteredCoachEvaluations.length :
+           activeTab === 'coachEvaluations' ? (evalViewMode === 'pending' ? pendingCoachEvaluations.length : filteredCoachEvaluations.length) :
            0}
         </span>{' '}
         baris data {hasActiveFilters && <span className="text-pixel-yellow font-bold">(Terfilter)</span>}
@@ -3058,16 +3197,71 @@ export default function RecapManagement() {
     {/* ═══ TAB: Evaluasi Pelatih ═══════════════════════════════════════════ */}
     {activeTab === 'coachEvaluations' && (
      <div className="space-y-6">
+      {/* Sub-tab & Periode Tracking */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+       <div className="flex items-center gap-2">
+        <button
+         type="button"
+         onClick={() => setEvalViewMode('submitted')}
+         className={`px-4 py-2 text-xs font-pixel uppercase tracking-wider border transition-colors cursor-pointer ${
+          evalViewMode === 'submitted'
+           ? 'bg-pixel-green/20 text-pixel-green border-pixel-green'
+           : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
+         }`}
+        >
+         Sudah Mengisi ({filteredCoachEvaluations.length})
+        </button>
+        <button
+         type="button"
+         onClick={() => setEvalViewMode('pending')}
+         className={`px-4 py-2 text-xs font-pixel uppercase tracking-wider border transition-colors cursor-pointer ${
+          evalViewMode === 'pending'
+           ? 'bg-pixel-red/20 text-pixel-red border-pixel-red'
+           : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
+         }`}
+        >
+         Belum Mengisi ({pendingCoachEvaluations.length})
+        </button>
+       </div>
+       <div className="text-xs font-retro text-pixel-lavender bg-pixel-panel border border-pixel-gray/40 px-3 py-1.5">
+        Periode Tracking: <span className="text-pixel-peach font-semibold">Semester {targetEvalSemester} ({targetEvalAcademicYear})</span>
+       </div>
+      </div>
+
       {/* Metrik Ringkas Evaluasi */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
        <Card className="bg-pixel-panel border border-pixel-gray/40">
         <CardContent className="p-4 flex items-center gap-3">
-         <div className="p-3 bg-pixel-yellow/20 rounded-none border border-pixel-yellow/40">
-          <Award className="w-6 h-6 text-pixel-yellow" />
+         <div className="p-3 bg-pixel-blue/20 rounded-none border border-pixel-blue/40">
+          <Users className="w-6 h-6 text-pixel-blue" />
          </div>
          <div>
-          <p className="text-xs text-pixel-lavender font-retro">Total Evaluasi Masuk</p>
-          <p className="text-2xl font-pixel text-pixel-white">{coachEvaluations.length}</p>
+          <p className="text-xs text-pixel-lavender font-retro">Target Siswa Aktif</p>
+          <p className="text-2xl font-pixel text-pixel-white">{evalTrackingStats.totalTarget}</p>
+         </div>
+        </CardContent>
+       </Card>
+
+       <Card className="bg-pixel-panel border border-pixel-gray/40">
+        <CardContent className="p-4 flex items-center gap-3">
+         <div className="p-3 bg-pixel-green/20 rounded-none border border-pixel-green/40">
+          <CheckCircle className="w-6 h-6 text-pixel-green" />
+         </div>
+         <div>
+          <p className="text-xs text-pixel-lavender font-retro">Sudah Mengisi ({evalTrackingStats.completionPct}%)</p>
+          <p className="text-2xl font-pixel text-pixel-green">{evalTrackingStats.totalSubmitted}</p>
+         </div>
+        </CardContent>
+       </Card>
+
+       <Card className="bg-pixel-panel border border-pixel-gray/40">
+        <CardContent className="p-4 flex items-center gap-3">
+         <div className="p-3 bg-pixel-red/20 rounded-none border border-pixel-red/40">
+          <AlertTriangle className="w-6 h-6 text-pixel-red" />
+         </div>
+         <div>
+          <p className="text-xs text-pixel-lavender font-retro">Belum Mengisi</p>
+          <p className="text-2xl font-pixel text-pixel-red">{evalTrackingStats.totalPending}</p>
          </div>
         </CardContent>
        </Card>
@@ -3087,83 +3281,121 @@ export default function RecapManagement() {
          </div>
         </CardContent>
        </Card>
-
-       <Card className="bg-pixel-panel border border-pixel-gray/40">
-        <CardContent className="p-4 flex items-center gap-3">
-         <div className="p-3 bg-pixel-green/20 rounded-none border border-pixel-green/40">
-          <CheckCircle className="w-6 h-6 text-pixel-green" />
-         </div>
-         <div>
-          <p className="text-xs text-pixel-lavender font-retro">Data Tampil (Filter)</p>
-          <p className="text-2xl font-pixel text-pixel-green">{filteredCoachEvaluations.length}</p>
-         </div>
-        </CardContent>
-       </Card>
       </div>
 
-      {/* Tabel Evaluasi Pelatih */}
-      <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-       <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
-        <table className="w-full text-left border-collapse text-sm">
-         <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
-          <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold text-xs font-pixel uppercase tracking-wider">
-           <th className="p-3">No</th>
-           <th className="p-3">Pelatih</th>
-           <th className="p-3">Ekstrakurikuler</th>
-           <th className="p-3">Siswa (Penilai)</th>
-           <th className="p-3">Kelas</th>
-           <th className="p-3">Semester</th>
-           <th className="p-3">Rating</th>
-           <th className="p-3 min-w-[200px]">Masukan / Saran</th>
-           <th className="p-3">Tanggal</th>
-          </tr>
-         </thead>
-         <tbody className="divide-y divide-pixel-gray/20">
-          {filteredCoachEvaluations.length > 0 ? (
-           filteredCoachEvaluations.map((ev, idx) => (
-            <tr key={ev.id} className="hover:bg-pixel-navy/30 transition-colors">
-             <td className="p-3 text-pixel-lavender font-mono text-xs">{idx + 1}</td>
-             <td className="p-3 font-semibold text-pixel-white">
-              {ev.coach?.full_name || 'Pelatih'}
-             </td>
-             <td className="p-3 text-pixel-peach">
-              {ev.extracurricular?.name || 'Ekskul'}
-             </td>
-             <td className="p-3 text-pixel-white font-retro">
-              <div>{ev.student?.full_name || 'Siswa'}</div>
-              <div className="text-[10px] text-pixel-lavender font-mono">NIS: {ev.student?.nis || '-'}</div>
-             </td>
-             <td className="p-3 text-pixel-lavender font-mono text-xs">
-              {ev.student?.class || '-'}
-             </td>
-             <td className="p-3 text-pixel-lavender text-xs">
-              {ev.semester} ({ev.academic_year})
-             </td>
-             <td className="p-3">
-              <div className="flex items-center gap-1 text-pixel-yellow">
-               <Star className="w-4 h-4 fill-pixel-yellow" />
-               <span className="font-bold">{ev.rating}/5</span>
-              </div>
-             </td>
-             <td className="p-3 text-xs text-pixel-white italic font-retro">
-              "{ev.feedback || <span className="text-pixel-lavender not-italic">-</span>}"
-             </td>
-             <td className="p-3 text-pixel-lavender text-xs font-mono">
-              {ev.created_at ? formatDateIndo(ev.created_at) : '-'}
+      {/* Tabel Evaluasi Pelatih / Belum Mengisi */}
+      {evalViewMode === 'submitted' ? (
+       <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
+        <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
+         <table className="w-full text-left border-collapse text-sm">
+          <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+           <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold text-xs font-pixel uppercase tracking-wider">
+            <th className="p-3">No</th>
+            <th className="p-3">Pelatih</th>
+            <th className="p-3">Ekstrakurikuler</th>
+            <th className="p-3">Siswa (Penilai)</th>
+            <th className="p-3">Kelas</th>
+            <th className="p-3">Semester</th>
+            <th className="p-3">Rating</th>
+            <th className="p-3 min-w-[200px]">Masukan / Saran</th>
+            <th className="p-3">Tanggal</th>
+           </tr>
+          </thead>
+          <tbody className="divide-y divide-pixel-gray/20">
+           {filteredCoachEvaluations.length > 0 ? (
+            filteredCoachEvaluations.map((ev, idx) => (
+             <tr key={ev.id} className="hover:bg-pixel-navy/30 transition-colors">
+              <td className="p-3 text-pixel-lavender font-mono text-xs">{idx + 1}</td>
+              <td className="p-3 font-semibold text-pixel-white">
+               {ev.coach?.full_name || 'Pelatih'}
+              </td>
+              <td className="p-3 text-pixel-peach">
+               {ev.extracurricular?.name || 'Ekskul'}
+              </td>
+              <td className="p-3 text-pixel-white font-retro">
+               <div>{ev.student?.full_name || 'Siswa'}</div>
+               <div className="text-[10px] text-pixel-lavender font-mono">NIS: {ev.student?.nis || '-'}</div>
+              </td>
+              <td className="p-3 text-pixel-lavender font-mono text-xs">
+               {ev.student?.class || '-'}
+              </td>
+              <td className="p-3 text-pixel-lavender text-xs">
+               {ev.semester} ({ev.academic_year})
+              </td>
+              <td className="p-3">
+               <div className="flex items-center gap-1 text-pixel-yellow">
+                <Star className="w-4 h-4 fill-pixel-yellow" />
+                <span className="font-bold">{ev.rating}/5</span>
+               </div>
+              </td>
+              <td className="p-3 text-xs text-pixel-white italic font-retro">
+               "{ev.feedback || <span className="text-pixel-lavender not-italic">-</span>}"
+              </td>
+              <td className="p-3 text-pixel-lavender text-xs font-mono">
+               {ev.created_at ? formatDateIndo(ev.created_at) : '-'}
+              </td>
+             </tr>
+            ))
+           ) : (
+            <tr>
+             <td colSpan={9} className="p-8 text-center text-pixel-lavender text-xs">
+              Tidak ada data evaluasi pelatih yang sesuai dengan filter.
              </td>
             </tr>
-           ))
-          ) : (
-           <tr>
-            <td colSpan={9} className="p-8 text-center text-pixel-lavender text-xs">
-             Tidak ada data evaluasi pelatih yang sesuai dengan filter.
-            </td>
-           </tr>
-          )}
-         </tbody>
-        </table>
+           )}
+          </tbody>
+         </table>
+        </div>
        </div>
-      </div>
+      ) : (
+       <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
+        <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
+         <table className="w-full text-left border-collapse text-sm">
+          <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+           <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold text-xs font-pixel uppercase tracking-wider">
+            <th className="p-3">No</th>
+            <th className="p-3">Siswa</th>
+            <th className="p-3">Kelas</th>
+            <th className="p-3">Ekstrakurikuler</th>
+            <th className="p-3">Pelatih</th>
+            <th className="p-3">Periode</th>
+            <th className="p-3">Status</th>
+           </tr>
+          </thead>
+          <tbody className="divide-y divide-pixel-gray/20">
+           {pendingCoachEvaluations.length > 0 ? (
+            pendingCoachEvaluations.map((item, idx) => (
+             <tr key={item.id} className="hover:bg-pixel-navy/30 transition-colors">
+              <td className="p-3 text-pixel-lavender font-mono text-xs">{idx + 1}</td>
+              <td className="p-3 text-pixel-white font-retro">
+               <div className="font-semibold">{item.studentName}</div>
+               <div className="text-[10px] text-pixel-lavender font-mono">NIS: {item.studentNis}</div>
+              </td>
+              <td className="p-3 text-pixel-lavender font-mono text-xs">{item.studentClass}</td>
+              <td className="p-3 text-pixel-peach font-semibold">{item.ekskulName}</td>
+              <td className="p-3 text-pixel-white text-xs">{item.coachNames}</td>
+              <td className="p-3 text-pixel-lavender text-xs">
+               {item.semester} ({item.academicYear})
+              </td>
+              <td className="p-3">
+               <span className="inline-flex items-center gap-1 px-2 py-0.5 text-2xs font-bold uppercase bg-pixel-red/15 text-pixel-red border border-pixel-red/40">
+                Belum Mengisi
+               </span>
+              </td>
+             </tr>
+            ))
+           ) : (
+            <tr>
+             <td colSpan={7} className="p-8 text-center text-pixel-green text-xs">
+              Semua siswa aktif sesuai filter sudah mengisi penilaian pelatih!
+             </td>
+            </tr>
+           )}
+          </tbody>
+         </table>
+        </div>
+       </div>
+      )}
      </div>
     )}
    </div>
