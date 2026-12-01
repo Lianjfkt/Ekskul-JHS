@@ -28,7 +28,20 @@ AS $$
   );
 $$;
 
+-- Helper: ambil student_id milik user saat ini tanpa memicu rekursi RLS pada `public.users`
+CREATE OR REPLACE FUNCTION public.get_my_student_id()
+RETURNS UUID
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = public, pg_temp
+AS $$
+  SELECT student_id FROM public.users WHERE id = auth.uid();
+$$;
+
 -- 2. Perketat SELECT pada `public.users` (hapus `USING (true)` yang terbuka untuk anon)
+-- Catatan: JANGAN melakukan subquery ke tabel lain (mis. `enrollments`) di policy `users`
+-- agar tidak terjadi infinite recursion RLS.
 DROP POLICY IF EXISTS "Semua user bisa melihat user lain (opsional, disesuaikan)" ON public.users;
 DROP POLICY IF EXISTS "Authenticated users read own or coach profiles" ON public.users;
 CREATE POLICY "Authenticated users read own or coach profiles"
@@ -37,21 +50,16 @@ FOR SELECT
 TO authenticated
 USING (
   id = auth.uid()
-  OR public.get_user_role() = 'admin'
+  OR public.get_user_role() IN ('admin', 'coach')
   OR role = 'coach'
-  OR (
-    public.get_user_role() = 'coach'
-    AND student_id IN (
-      SELECT en.student_id
-      FROM public.enrollments en
-      WHERE public.is_coach_of(en.extracurricular_id)
-    )
-  )
 );
 
 -- 3. Perketat `enrollments`
 DROP POLICY IF EXISTS "Semua bisa melihat enrollment" ON public.enrollments;
 DROP POLICY IF EXISTS "Admin dan Coach bisa ubah enrollment" ON public.enrollments;
+DROP POLICY IF EXISTS "Authenticated read relevant enrollments" ON public.enrollments;
+DROP POLICY IF EXISTS "Admin manage all enrollments" ON public.enrollments;
+DROP POLICY IF EXISTS "Coach manage assigned enrollments" ON public.enrollments;
 
 CREATE POLICY "Authenticated read relevant enrollments"
 ON public.enrollments
@@ -60,7 +68,7 @@ TO authenticated
 USING (
   public.get_user_role() = 'admin'
   OR public.is_coach_of(extracurricular_id)
-  OR student_id IN (SELECT student_id FROM public.users WHERE id = auth.uid())
+  OR student_id = public.get_my_student_id()
 );
 
 CREATE POLICY "Admin manage all enrollments"
@@ -86,6 +94,9 @@ WITH CHECK (
 -- 4. Perketat `sessions`
 DROP POLICY IF EXISTS "Semua bisa melihat session" ON public.sessions;
 DROP POLICY IF EXISTS "Admin dan Coach bisa ubah session" ON public.sessions;
+DROP POLICY IF EXISTS "Authenticated read sessions" ON public.sessions;
+DROP POLICY IF EXISTS "Admin manage all sessions" ON public.sessions;
+DROP POLICY IF EXISTS "Coach manage assigned sessions" ON public.sessions;
 
 CREATE POLICY "Authenticated read sessions"
 ON public.sessions
@@ -116,6 +127,8 @@ WITH CHECK (
 -- 5. Perketat `attendances` (coach hanya untuk sesi ekskul binaannya)
 DROP POLICY IF EXISTS "Admin, Coach baca absensi" ON public.attendances;
 DROP POLICY IF EXISTS "Admin, Coach ubah absensi" ON public.attendances;
+DROP POLICY IF EXISTS "Admin manage all attendances" ON public.attendances;
+DROP POLICY IF EXISTS "Coach manage assigned attendances" ON public.attendances;
 
 CREATE POLICY "Admin manage all attendances"
 ON public.attendances
@@ -148,6 +161,8 @@ WITH CHECK (
 -- 6. Perketat `grades` (coach hanya untuk ekskul binaannya)
 DROP POLICY IF EXISTS "Admin, Coach baca nilai" ON public.grades;
 DROP POLICY IF EXISTS "Admin, Coach ubah nilai" ON public.grades;
+DROP POLICY IF EXISTS "Admin manage all grades" ON public.grades;
+DROP POLICY IF EXISTS "Coach manage assigned grades" ON public.grades;
 
 CREATE POLICY "Admin manage all grades"
 ON public.grades
@@ -171,8 +186,10 @@ WITH CHECK (
 
 -- 7. Perketat `audit_logs` agar user tidak bisa memalsukan `user_id` milik orang lain
 DROP POLICY IF EXISTS "Semua user terotentikasi bisa memasukkan log audit" ON public.audit_logs;
+DROP POLICY IF EXISTS "Authenticated insert own audit log" ON public.audit_logs;
 CREATE POLICY "Authenticated insert own audit log"
 ON public.audit_logs
 FOR INSERT
 TO authenticated
 WITH CHECK (user_id IS NULL OR user_id = auth.uid());
+
