@@ -15,6 +15,7 @@ import {
 import { soundManager } from '@/utils/soundEffects'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
 import { toast } from '@/stores/toastStore'
+import { formatLocalDate } from '@/utils/dateHelper'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -22,7 +23,7 @@ const CLASS_GRADES = ['7', '8', '9']
 
 const DEFAULT_FORM = {
   extracurricular_id: '',
-  session_date: new Date().toISOString().split('T')[0],
+  session_date: formatLocalDate(),
   topic: '',
   notes: '',
   coaches_present: [],
@@ -405,7 +406,7 @@ export default function CoachSessions() {
       setSelectedSession(null)
       formValues = {
         ...DEFAULT_FORM,
-        session_date: new Date().toISOString().split('T')[0],
+        session_date: formatLocalDate(),
         extracurricular_id: managedEkskuls[0]?.id || '',
         coaches_present: [user.id],
       }

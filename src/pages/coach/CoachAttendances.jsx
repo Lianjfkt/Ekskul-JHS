@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { SmartToolbar } from '@/components/ui/SmartToolbar'
 import { StickyTable } from '@/components/ui/StickyTable'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
+import { fetchAllPaginated } from '../../utils/supabaseHelper'
 
 export default function CoachAttendances() {
  const { user } = useAuthStore()
@@ -134,28 +135,30 @@ export default function CoachAttendances() {
 
  if (sessionObj && sessionObj.is_special_training) {
    // 1a. Get ONLY students invited to this special training
-   const { data: specialParticipants, error: spErr } = await supabase
-     .from('special_session_participants')
-     .select(`
-       student_id,
-       student:student_id (id, nis, full_name, class)
-     `)
-     .eq('session_id', sessionId)
-     .range(0, 9999)
-   if (spErr) throw spErr
+   const specialParticipants = await fetchAllPaginated((from, to) =>
+     supabase
+       .from('special_session_participants')
+       .select(`
+         student_id,
+         student:student_id (id, nis, full_name, class)
+       `)
+       .eq('session_id', sessionId)
+       .range(from, to)
+   )
    studentList = specialParticipants ? specialParticipants.map(sp => sp.student) : []
  } else {
    // 1b. Get all students active in the extracurricular
-   const { data: enrollments, error: enErr } = await supabase
-   .from('enrollments')
-   .select(`
-   student_id,
-   student:student_id (id, nis, full_name, class)
-   `)
-   .eq('extracurricular_id', ekskulId)
-   .eq('status', 'active')
-   .range(0, 9999)
-   if (enErr) throw enErr
+   const enrollments = await fetchAllPaginated((from, to) =>
+     supabase
+       .from('enrollments')
+       .select(`
+         student_id,
+         student:student_id (id, nis, full_name, class)
+       `)
+       .eq('extracurricular_id', ekskulId)
+       .eq('status', 'active')
+       .range(from, to)
+   )
    studentList = enrollments ? enrollments.map(e => e.student) : []
 
    // Filter students by target_class if specified

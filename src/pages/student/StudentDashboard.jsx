@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import CoachEvaluationModal from '../../components/student/CoachEvaluationModal'
 import { soundManager } from '../../utils/soundEffects'
+import { formatLocalDate } from '../../utils/dateHelper'
 
 function SkeletonCard() {
   return (
@@ -112,10 +113,10 @@ export default function StudentDashboard() {
       const ekskulIds = enrollData.map(e => e.extracurriculars?.id).filter(Boolean)
 
       const today = new Date()
-      const todayStr = today.toISOString().split('T')[0]
+      const todayStr = formatLocalDate(today)
       const weekEnd = new Date(today)
       weekEnd.setDate(today.getDate() + 7)
-      const weekEndStr = weekEnd.toISOString().split('T')[0]
+      const weekEndStr = formatLocalDate(weekEnd)
 
       // 2. Fetch all related data in PARALLEL in ONE round trip!
       const [

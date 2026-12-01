@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { isSessionApplicableToStudent, evaluateAttendanceRisk } from '../../utils/attendanceRiskEngine'
 import { enrichGradeStats } from '../../utils/gradeUtils'
+import { formatLocalDate } from '../../utils/dateHelper'
 
 function SkeletonCard() {
  return (
@@ -118,10 +119,10 @@ export default function ParentDashboard() {
  const student = selectedChild || { id: studentId }
 
  const today = new Date()
- const todayStr = today.toISOString().split('T')[0]
+ const todayStr = formatLocalDate(today)
  const weekEnd = new Date(today)
  weekEnd.setDate(today.getDate() + 7)
- const weekEndStr = weekEnd.toISOString().split('T')[0]
+ const weekEndStr = formatLocalDate(weekEnd)
 
  // Batch fetch all data in 1 single round trip
  const [sessionsRes, attRes, spRes, gradesRes, upcomingRes] = await Promise.all([

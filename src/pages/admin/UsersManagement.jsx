@@ -20,6 +20,7 @@ import { InlineEditCell } from '@/components/ui/InlineEditCell'
 import { StickyTable } from '@/components/ui/StickyTable'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
 import { useRowSelection } from '@/hooks/useRowSelection'
+import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
 
 
 
@@ -98,40 +99,41 @@ export default function UsersManagement() {
  setLoading(true)
  setErrorMsg('')
  try {
- const [studentsRes, usersRes, masterRes] = await Promise.all([
-   supabase
-     .from('students')
-     .select(`
-       *,
-       users:users!student_id (id, email)
-     `)
-     .order('full_name', { ascending: true }),
-   supabase
-     .from('users')
-     .select(`
-       *,
-       students:student_id (full_name, class)
-     `)
-     .order('role', { ascending: true }),
-   supabase
-     .from('student_master')
-     .select('*')
-     .order('full_name', { ascending: true })
-     .then(res => res)
-     .catch(() => ({ data: [], error: null }))
+ const [studentsData, usersData, masterData] = await Promise.all([
+   fetchAllPaginated((from, to) =>
+     supabase
+       .from('students')
+       .select(`
+         *,
+         users:users!student_id (id, email)
+       `)
+       .order('full_name', { ascending: true })
+       .range(from, to)
+   ),
+   fetchAllPaginated((from, to) =>
+     supabase
+       .from('users')
+       .select(`
+         *,
+         students:student_id (full_name, class)
+       `)
+       .order('role', { ascending: true })
+       .range(from, to)
+   ),
+   fetchAllPaginated((from, to) =>
+     supabase
+       .from('student_master')
+       .select('*')
+       .order('full_name', { ascending: true })
+       .range(from, to)
+   ).catch(() => [])
  ])
 
- if (studentsRes.error) throw studentsRes.error
- if (usersRes.error) throw usersRes.error
-
- setStudents(studentsRes.data || [])
- setAllUsers(usersRes.data || [])
- setCoaches(usersRes.data?.filter(u => u.role === 'coach') || [])
- setParents(usersRes.data?.filter(u => u.role === 'parent') || [])
-
- if (masterRes?.data) {
-   setStudentMaster(masterRes.data)
- }
+ setStudents(studentsData || [])
+ setAllUsers(usersData || [])
+ setCoaches(usersData?.filter(u => u.role === 'coach') || [])
+ setParents(usersData?.filter(u => u.role === 'parent') || [])
+ setStudentMaster(masterData || [])
  } catch (err) {
  console.error(err)
  setErrorMsg('Gagal mengambil data dari database: ' + err.message)
@@ -172,15 +174,6 @@ export default function UsersManagement() {
  setStudentModalError('')
   setIsStudentModalOpen(true)
  }
-
- // Helper: timeout wrapper untuk operasi asinkron
- const withTimeout = (promise, ms = 30000, errorMsg = null) =>
-  Promise.race([
-   promise,
-   new Promise((_, reject) =>
-    setTimeout(() => reject(new Error(errorMsg || `Permintaan memakan waktu lebih dari ${ms / 1000} detik. Periksa koneksi internet Anda.`)), ms)
-   )
-  ])
 
  const handleStudentSubmit = async (e) => {
   e.preventDefault()

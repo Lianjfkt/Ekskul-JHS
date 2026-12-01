@@ -16,6 +16,10 @@ export const ProtectedRoute = ({ allowedRoles }) => {
     return <Navigate to="/auth/login" replace />
   }
 
+  if (!role) {
+    return <Navigate to="/auth/login" replace />
+  }
+
   if (allowedRoles && !allowedRoles.includes(role)) {
     // If logged in but wrong role, redirect to their appropriate dashboard
     return <Navigate to={`/${role}/dashboard`} replace />

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { X, ShieldAlert, Clock, Search, Download, Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { formatLocalDate } from '../../utils/dateHelper'
 
 export default function GradeAuditLogsModal({ isOpen, onClose }) {
   const [loading, setLoading] = useState(true)
@@ -103,7 +104,7 @@ export default function GradeAuditLogsModal({ isOpen, onClose }) {
       const ws = XLSX.utils.json_to_sheet(rows)
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Log Audit Nilai')
-      XLSX.writeFile(wb, `Log_Audit_Nilai_${new Date().toISOString().slice(0, 10)}.xlsx`)
+      XLSX.writeFile(wb, `Log_Audit_Nilai_${formatLocalDate()}.xlsx`)
     } catch (err) {
       console.error('Error exporting audit logs to Excel:', err)
       setErrorMsg('Gagal mengekspor data ke Excel.')

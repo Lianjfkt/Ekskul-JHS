@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx'
 import { saveAs } from 'file-saver'
+import { formatLocalDate } from './dateHelper'
 
 /**
  * Ekspor data kredensial login siswa ke file Excel (.xlsx)
@@ -14,7 +15,7 @@ export function exportStudentAccountsToExcel(accounts = [], selectedClass = 'all
   }
 
   const wb = XLSX.utils.book_new()
-  const timestamp = new Date().toISOString().split('T')[0]
+  const timestamp = formatLocalDate()
 
   const formatRows = (list) => {
     const headers = [

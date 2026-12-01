@@ -7,6 +7,7 @@ import {
   formatAllGradeTrackingWhatsApp,
   formatSingleGradeTrackingWhatsApp,
 } from '../../utils/gradeTrackingHelper'
+import { getMondayOfCurrentWeek, getSundayOfCurrentWeek } from '../../utils/dateHelper'
 import { supabase } from '../../lib/supabaseClient'
 import { 
  Card, 
@@ -65,22 +66,6 @@ import {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 const monthsIndo = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember']
-
-function getMondayOfCurrentWeek() {
- const d = new Date()
- const day = d.getDay()
- const diff = d.getDate() - day + (day === 0 ? -6 : 1)
- const monday = new Date(d.setDate(diff))
- monday.setHours(0,0,0,0)
- return monday.toISOString().split('T')[0]
-}
-
-function getSundayOfCurrentWeek() {
- const monday = new Date(getMondayOfCurrentWeek())
- const sunday = new Date(monday.setDate(monday.getDate() + 6))
- sunday.setHours(23,59,59,999)
- return sunday.toISOString().split('T')[0]
-}
 
 function formatDateIndo(dateStr) {
  if (!dateStr) return ''

@@ -11,6 +11,7 @@ import {
   matchesSemesterFilter,
   getEvaluationKey,
   resolvePrimaryCoach,
+  sortGradesChronologically,
 } from '../src/utils/gradeUtils.js'
 
 describe('gradeUtils', () => {
@@ -125,6 +126,19 @@ describe('gradeUtils', () => {
         { id: 'c3', full_name: 'Pelatih Ekskul' }
       )
       assert.equal(resolvePrimaryCoach({}), null)
+    })
+
+    it('mengurutkan nilai secara kronologis berdasarkan tahun ajaran dan semester', () => {
+      const sorted = sortGradesChronologically([
+        { academic_year: '2026/2027', semester: 'Akhir Semester Genap' },
+        { academic_year: '2025/2026', semester: 'Akhir Semester Ganjil' },
+        { academic_year: '2026/2027', semester: 'Pertengahan Semester Ganjil' },
+      ])
+      assert.deepEqual(sorted, [
+        { academic_year: '2025/2026', semester: 'Akhir Semester Ganjil' },
+        { academic_year: '2026/2027', semester: 'Pertengahan Semester Ganjil' },
+        { academic_year: '2026/2027', semester: 'Akhir Semester Genap' },
+      ])
     })
   })
 })

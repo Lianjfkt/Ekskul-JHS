@@ -151,3 +151,24 @@ export function resolvePrimaryCoach(ekskul) {
     full_name: found.obj?.full_name || 'Pelatih Ekskul',
   }
 }
+
+export const SEMESTER_ORDER = {
+  'Pertengahan Semester Ganjil': 1,
+  'Akhir Semester Ganjil': 2,
+  'Pertengahan Semester Genap': 3,
+  'Akhir Semester Genap': 4,
+}
+
+/**
+ * Mengurutkan daftar nilai secara kronologis berdasarkan tahun ajaran dan urutan semester.
+ *
+ * @param {Array} grades
+ * @returns {Array}
+ */
+export function sortGradesChronologically(grades) {
+  return [...(grades || [])].sort((a, b) => {
+    const yearCmp = (a.academic_year || '').localeCompare(b.academic_year || '')
+    if (yearCmp !== 0) return yearCmp
+    return (SEMESTER_ORDER[a.semester] || 0) - (SEMESTER_ORDER[b.semester] || 0)
+  })
+}

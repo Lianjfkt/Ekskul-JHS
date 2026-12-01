@@ -5,10 +5,12 @@ import { enrichGradeStats } from '../utils/gradeUtils'
 export function useGrades(studentId, semesterFilter = null) {
   const [grades, setGrades] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
 
   const fetchGrades = useCallback(async () => {
     if (!studentId) { setLoading(false); return }
     setLoading(true)
+    setError(null)
     try {
       let query = supabase
         .from('grades')
@@ -24,8 +26,8 @@ export function useGrades(studentId, semesterFilter = null) {
         query = query.eq('semester', semesterFilter)
       }
 
-      const { data, error } = await query
-      if (error) throw error
+      const { data, error: queryError } = await query
+      if (queryError) throw queryError
 
       const enriched = (data || []).map(g => ({
         ...g,
@@ -35,6 +37,7 @@ export function useGrades(studentId, semesterFilter = null) {
       setGrades(enriched)
     } catch (err) {
       console.error('useGrades error:', err)
+      setError(err.message || 'Gagal memuat data nilai')
     } finally {
       setLoading(false)
     }
@@ -46,7 +49,7 @@ export function useGrades(studentId, semesterFilter = null) {
     if (!studentId) return
 
     const channel = supabase
-      .channel(`grades-${studentId}`)
+      .channel(`grades-${studentId}-${Math.random().toString(36).slice(2, 8)}`)
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
@@ -60,5 +63,5 @@ export function useGrades(studentId, semesterFilter = null) {
     }
   }, [fetchGrades, studentId])
 
-  return { grades, loading, refetch: fetchGrades }
+  return { grades, loading, error, refetch: fetchGrades }
 }

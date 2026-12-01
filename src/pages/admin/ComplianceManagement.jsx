@@ -14,6 +14,7 @@ import { addKopSuratToPDF } from '../../utils/pdfHelper'
 import { isSessionApplicableToStudent, evaluateAttendanceRisk } from '../../utils/attendanceRiskEngine'
 import { matchesClass } from '../../utils/classHelper'
 import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
+import { formatLocalDate } from '../../utils/dateHelper'
 
 export default function ComplianceManagement() {
   const [loading, setLoading] = useState(true)
@@ -475,7 +476,7 @@ export default function ComplianceManagement() {
     const ws = XLSX.utils.json_to_sheet(sheetData)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, "Kepatuhan Siswa")
-    XLSX.writeFile(wb, `${fileName}_${new Date().toISOString().split('T')[0]}.xlsx`)
+    XLSX.writeFile(wb, `${fileName}_${formatLocalDate()}.xlsx`)
   }
 
   const exportToPDF = async () => {
