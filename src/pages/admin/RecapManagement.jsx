@@ -1,7 +1,12 @@
 import { useState, useEffect, useMemo } from 'react'
 import { matchesClass } from '../../utils/classHelper'
 import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
-import { enrichGradeStats, matchesSemesterFilter, getDefaultEvalSemester, getDefaultAcademicYear } from '../../utils/gradeUtils'
+import { enrichGradeStats, matchesSemesterFilter, getDefaultGradeSemester, getDefaultEvalSemester, getDefaultAcademicYear } from '../../utils/gradeUtils'
+import {
+  buildGradeTrackingRows,
+  formatAllGradeTrackingWhatsApp,
+  formatSingleGradeTrackingWhatsApp,
+} from '../../utils/gradeTrackingHelper'
 import { supabase } from '../../lib/supabaseClient'
 import { 
  Card, 
@@ -349,6 +354,7 @@ export default function RecapManagement() {
  const [trackingStartDate, setTrackingStartDate] = useState(getMondayOfCurrentWeek())
  const [trackingEndDate, setTrackingEndDate] = useState(getSundayOfCurrentWeek())
  const [evalViewMode, setEvalViewMode] = useState('submitted') // 'submitted' | 'pending'
+ const [gradeViewMode, setGradeViewMode] = useState('grades') // 'grades' | 'tracking'
 
  const hasActiveFilters = Boolean(
    searchQuery ||
@@ -790,6 +796,42 @@ export default function RecapManagement() {
   })
  }, [grades, selectedEkskul, selectedSemester, selectedAcademicYear, selectedClass, searchQuery])
 
+ const targetGradeSemester = useMemo(
+  () => selectedSemester || getDefaultGradeSemester(),
+  [selectedSemester]
+ )
+
+ const targetGradeAcademicYear = useMemo(
+  () => selectedAcademicYear || getDefaultAcademicYear(),
+  [selectedAcademicYear]
+ )
+
+ const { rows: gradeTrackingRows, stats: gradeTrackingStats } = useMemo(() => {
+  return buildGradeTrackingRows({
+   extracurriculars,
+   enrollments,
+   grades,
+   targetSemester: targetGradeSemester,
+   targetAcademicYear: targetGradeAcademicYear,
+   filters: {
+    searchQuery,
+    selectedEkskul,
+    selectedCoach,
+    selectedClass,
+   },
+  })
+ }, [
+  extracurriculars,
+  enrollments,
+  grades,
+  targetGradeSemester,
+  targetGradeAcademicYear,
+  searchQuery,
+  selectedEkskul,
+  selectedCoach,
+  selectedClass,
+ ])
+
  // ─── Tab 5: Warning Siswa Bermasalah ──────────────────────────────────────
  const warningRows = useMemo(() => {
   return attendanceReportRows.filter(row => {
@@ -1158,8 +1200,61 @@ export default function RecapManagement() {
  }
 
  const exportGradesToExcel = () => {
+  if (gradeViewMode === 'tracking') {
+   const statusLabel = {
+    not_started: 'Belum Menilai',
+    partial: 'Sebagian',
+    completed: 'Lengkap',
+   }
+   const rows = gradeTrackingRows.map((r) => [
+    r.name,
+    r.coachName,
+    targetGradeSemester,
+    targetGradeAcademicYear,
+    r.totalStudents,
+    r.gradedCount,
+    r.pendingCount,
+    `${r.percentage}%`,
+    statusLabel[r.status] || r.status,
+   ])
+   exportToExcel(
+    rows,
+    ['Ekstrakurikuler', 'Pelatih', 'Semester', 'Tahun Ajaran', 'Siswa Terdaftar', 'Sudah Dinilai', 'Belum Dinilai', 'Progres', 'Status'],
+    'Tracking Penilaian Siswa',
+    'rekap_tracking_penilaian_siswa.xlsx'
+   )
+   return
+  }
+
   const rows = gradeReportRows.map(r => [r.nis, r.studentName, r.class, r.ekskulName, r.semester, r.academicYear, r.attitude, r.skill, r.activity, r.avg, r.predikat, r.notes])
   exportToExcel(rows, ['NIS','Nama Siswa','Kelas','Ekstrakurikuler','Semester','Tahun Ajaran','Nilai Sikap','Nilai Keterampilan','Nilai Pengetahuan','Rata-rata','Predikat','Catatan'], 'Laporan Nilai', 'rekap_nilai_siswa.xlsx')
+ }
+
+ const copyAllGradeTrackingToWhatsApp = () => {
+  const text = formatAllGradeTrackingWhatsApp({
+   rows: gradeTrackingRows,
+   targetSemester: targetGradeSemester,
+   targetAcademicYear: targetGradeAcademicYear,
+  })
+  if (!text) {
+   soundManager.playBlip()
+   toast.info('Semua pelatih sudah melengkapi penilaian siswa pada periode ini!')
+   return
+  }
+  navigator.clipboard.writeText(text)
+  soundManager.playCoin()
+  toast.success('Rekap penilaian WhatsApp berhasil disalin!', 'Tersalin')
+ }
+
+ const copySingleGradeTrackingToWhatsApp = (row) => {
+  const text = formatSingleGradeTrackingWhatsApp({
+   row,
+   targetSemester: targetGradeSemester,
+   targetAcademicYear: targetGradeAcademicYear,
+  })
+  navigator.clipboard.writeText(text)
+  soundManager.playCoin()
+  toast.success(`Pengingat untuk ${row.name} berhasil disalin!`, 'Tersalin')
  }
 
  const exportWarningsToExcel = () => {
@@ -1990,6 +2085,7 @@ export default function RecapManagement() {
         placeholder={
          activeTab === 'overview' ? "Cari ekskul atau pelatih..." :
          activeTab === 'fillTracking' ? "Cari ekskul atau pelatih..." :
+         activeTab === 'grades' && gradeViewMode === 'tracking' ? "Cari ekskul atau pelatih..." :
          activeTab === 'coachSessions' ? "Cari pelatih, ekskul atau materi..." :
          activeTab === 'activity' ? "Cari nama ekskul..." :
          activeTab === 'coachEvaluations' ? "Cari pelatih, ekskul, siswa, atau saran..." :
@@ -2041,6 +2137,12 @@ export default function RecapManagement() {
 
       {(activeTab === 'attendance' || activeTab === 'grades') && (
        <>
+        {activeTab === 'grades' && gradeViewMode === 'tracking' && (
+         <select value={selectedCoach} onChange={e => setSelectedCoach(e.target.value)} className="text-sm border border-pixel-gray rounded-none px-3 py-2 bg-pixel-panel text-pixel-peach focus:outline-none focus:ring-2 focus:ring-indigo-300">
+          <option value="">Semua Pelatih</option>
+          {coaches.map(c => <option key={c.id} value={c.id}>{c.full_name}</option>)}
+         </select>
+        )}
         <select value={selectedEkskul} onChange={e => setSelectedEkskul(e.target.value)} className="text-sm border border-pixel-gray rounded-none px-3 py-2 bg-pixel-panel text-pixel-peach focus:outline-none focus:ring-2 focus:ring-indigo-300">
          <option value="">Semua Ekskul</option>
          {extracurriculars.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
@@ -2200,7 +2302,7 @@ export default function RecapManagement() {
         (activeTab === 'overview' && filteredEkskulSummaries.length === 0) ||
         (activeTab === 'fillTracking' && fillTrackingRows.length === 0) ||
         (activeTab === 'attendance' && attendanceReportRows.length === 0) ||
-        (activeTab === 'grades' && gradeReportRows.length === 0) ||
+        (activeTab === 'grades' && (gradeViewMode === 'tracking' ? gradeTrackingRows.length === 0 : gradeReportRows.length === 0)) ||
         (activeTab === 'coachSessions' && coachSessionReportRows.length === 0) ||
         (activeTab === 'warnings' && warningRows.length === 0) ||
         (activeTab === 'activity' && ekskulActivityRanking.length === 0) ||
@@ -2222,7 +2324,7 @@ export default function RecapManagement() {
           {activeTab === 'overview' ? filteredEkskulSummaries.length :
            activeTab === 'fillTracking' ? fillTrackingRows.length :
            activeTab === 'attendance' ? attendanceReportRows.length :
-           activeTab === 'grades' ? gradeReportRows.length :
+           activeTab === 'grades' ? (gradeViewMode === 'tracking' ? gradeTrackingRows.length : gradeReportRows.length) :
            activeTab === 'coachSessions' ? coachSessionReportRows.length :
            activeTab === 'warnings' ? warningRows.length :
            activeTab === 'activity' ? ekskulActivityRanking.length :
@@ -3009,68 +3111,221 @@ export default function RecapManagement() {
      )}
     {/* ═══ TAB: Laporan Nilai Siswa ═════════════════════════════════════════ */}
     {activeTab === 'grades' && (
-     <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
-      <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
-       <table className="w-full text-left border-collapse text-sm">
-        <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
-         <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
-          <th className="p-4 pl-6">NIS</th>
-          <th className="p-4">Nama Siswa</th>
-          <th className="p-4 text-center">Kelas</th>
-          <th className="p-4">Ekstrakurikuler</th>
-          <th className="p-4 text-center">Sikap</th>
-          <th className="p-4 text-center">Keterampilan</th>
-          <th className="p-4 text-center">Pengetahuan</th>
-          <th className="p-4 text-center">Rata-rata</th>
-          <th className="p-4 text-center">Predikat</th>
-          <th className="p-4 max-w-[200px]">Catatan</th>
-          <th className="p-4 pr-6 text-center">Aksi</th>
-         </tr>
-        </thead>
-        <tbody className="divide-y-2 divide-pixel-gray/30">
-         {gradeReportRows.length === 0 ? (
-          <tr><td colSpan="11" className="p-8 text-center text-pixel-lavender">Tidak ada laporan nilai yang cocok.</td></tr>
-         ) : gradeReportRows.map(r => (
-          <tr key={r.id} className="hover:bg-pixel-navy/30">
-           <td className="p-4 pl-6 font-mono text-pixel-lavender">{r.nis}</td>
-           <td className="p-4 font-semibold text-pixel-white">{r.studentName}</td>
-           <td className="p-4 text-center text-pixel-peach">{r.class}</td>
-           <td className="p-4 font-medium text-pixel-peach">{r.ekskulName}</td>
-           <td className="p-4 text-center text-pixel-peach font-semibold">{r.attitude}</td>
-           <td className="p-4 text-center text-pixel-peach font-semibold">{r.skill}</td>
-           <td className="p-4 text-center text-pixel-peach font-semibold">{r.activity}</td>
-           <td className="p-4 text-center font-extrabold text-pixel-white">{r.avg}</td>
-           <td className="p-4 text-center">
-            <span className={`inline-block w-7 h-7 rounded-none leading-7 text-center font-black text-xs ${
-             r.predikat === 'A' ? 'bg-pixel-green/10 text-pixel-green border border-emerald-200' :
-             r.predikat === 'B' ? 'bg-blue-50 text-pixel-blue border border-blue-200' :
-             r.predikat === 'C' ? 'bg-amber-50 text-pixel-orange border border-amber-200' :
-             'bg-pixel-red/10 text-pixel-red border border-rose-200'
-            }`}>{r.predikat}</span>
-           </td>
-           <td className="p-4 text-pixel-lavender italic text-xs truncate max-w-[200px]" title={r.notes}>{r.notes}</td>
-           <td className="p-4 pr-6 text-center">
-            <Button
-             variant="outline"
-             size="sm"
-             onClick={() => setSelectedHistoryStudent({
-              id: r.studentId,
-              full_name: r.studentName,
-              nis: r.nis,
-              class: r.class
-             })}
-             className="gap-1 text-xs text-pixel-peach border-pixel-gray/40 hover:bg-pixel-peach/10"
-             title="Lihat Riwayat Nilai Siswa"
-            >
-             <History className="w-3.5 h-3.5" />
-             Riwayat
-            </Button>
-           </td>
-          </tr>
-         ))}
-        </tbody>
-       </table>
+     <div className="space-y-6">
+      {/* Sub-tab & Periode Tracking */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+       <div className="flex items-center gap-2">
+        <button
+         type="button"
+         onClick={() => setGradeViewMode('grades')}
+         className={`px-4 py-2 text-xs font-pixel uppercase tracking-wider border transition-colors cursor-pointer ${
+          gradeViewMode === 'grades'
+           ? 'bg-pixel-green/20 text-pixel-green border-pixel-green'
+           : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
+         }`}
+        >
+         Data Nilai ({gradeReportRows.length})
+        </button>
+        <button
+         type="button"
+         onClick={() => setGradeViewMode('tracking')}
+         className={`px-4 py-2 text-xs font-pixel uppercase tracking-wider border transition-colors cursor-pointer ${
+          gradeViewMode === 'tracking'
+           ? 'bg-pixel-red/20 text-pixel-red border-pixel-red'
+           : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
+         }`}
+        >
+         Tracking Pelatih ({gradeTrackingStats.incompleteCount})
+        </button>
+       </div>
+       <div className="text-xs font-retro text-pixel-lavender bg-pixel-panel border border-pixel-gray/40 px-3 py-1.5">
+        Periode Tracking: <span className="text-pixel-peach font-semibold">{targetGradeSemester} ({targetGradeAcademicYear})</span>
+       </div>
       </div>
+
+      {gradeViewMode === 'grades' ? (
+       <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
+        <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
+         <table className="w-full text-left border-collapse text-sm">
+          <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+           <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
+            <th className="p-4 pl-6">NIS</th>
+            <th className="p-4">Nama Siswa</th>
+            <th className="p-4 text-center">Kelas</th>
+            <th className="p-4">Ekstrakurikuler</th>
+            <th className="p-4 text-center">Sikap</th>
+            <th className="p-4 text-center">Keterampilan</th>
+            <th className="p-4 text-center">Pengetahuan</th>
+            <th className="p-4 text-center">Rata-rata</th>
+            <th className="p-4 text-center">Predikat</th>
+            <th className="p-4 max-w-[200px]">Catatan</th>
+            <th className="p-4 pr-6 text-center">Aksi</th>
+           </tr>
+          </thead>
+          <tbody className="divide-y-2 divide-pixel-gray/30">
+           {gradeReportRows.length === 0 ? (
+            <tr><td colSpan="11" className="p-8 text-center text-pixel-lavender">Tidak ada laporan nilai yang cocok.</td></tr>
+           ) : gradeReportRows.map(r => (
+            <tr key={r.id} className="hover:bg-pixel-navy/30">
+             <td className="p-4 pl-6 font-mono text-pixel-lavender">{r.nis}</td>
+             <td className="p-4 font-semibold text-pixel-white">{r.studentName}</td>
+             <td className="p-4 text-center text-pixel-peach">{r.class}</td>
+             <td className="p-4 font-medium text-pixel-peach">{r.ekskulName}</td>
+             <td className="p-4 text-center text-pixel-peach font-semibold">{r.attitude}</td>
+             <td className="p-4 text-center text-pixel-peach font-semibold">{r.skill}</td>
+             <td className="p-4 text-center text-pixel-peach font-semibold">{r.activity}</td>
+             <td className="p-4 text-center font-extrabold text-pixel-white">{r.avg}</td>
+             <td className="p-4 text-center">
+              <span className={`inline-block w-7 h-7 rounded-none leading-7 text-center font-black text-xs ${
+               r.predikat === 'A' ? 'bg-pixel-green/10 text-pixel-green border border-emerald-200' :
+               r.predikat === 'B' ? 'bg-blue-50 text-pixel-blue border border-blue-200' :
+               r.predikat === 'C' ? 'bg-amber-50 text-pixel-orange border border-amber-200' :
+               'bg-pixel-red/10 text-pixel-red border border-rose-200'
+              }`}>{r.predikat}</span>
+             </td>
+             <td className="p-4 text-pixel-lavender italic text-xs truncate max-w-[200px]" title={r.notes}>{r.notes}</td>
+             <td className="p-4 pr-6 text-center">
+              <Button
+               variant="outline"
+               size="sm"
+               onClick={() => setSelectedHistoryStudent({
+                id: r.studentId,
+                full_name: r.studentName,
+                nis: r.nis,
+                class: r.class
+               })}
+               className="gap-1 text-xs text-pixel-peach border-pixel-gray/40 hover:bg-pixel-peach/10"
+               title="Lihat Riwayat Nilai Siswa"
+              >
+               <History className="w-3.5 h-3.5" />
+               Riwayat
+              </Button>
+             </td>
+            </tr>
+           ))}
+          </tbody>
+         </table>
+        </div>
+       </div>
+      ) : (
+       <div className="space-y-6">
+        {/* Stats Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+         <Card className="border-pixel-gray/30 shadow-pixel-sm bg-pixel-panel overflow-hidden">
+          <CardContent className="p-5 flex items-center justify-between">
+           <div className="space-y-1">
+            <p className="font-retro text-[10px] text-pixel-lavender uppercase tracking-wider">Total Ekskul Aktif</p>
+            <h3 className="text-2xl font-extrabold text-pixel-white">{gradeTrackingStats.total}</h3>
+           </div>
+           <div className="p-2.5 bg-pixel-navy rounded-none text-pixel-blue">
+            <Users className="w-5 h-5" />
+           </div>
+          </CardContent>
+         </Card>
+
+         <Card className="border-pixel-gray/30 shadow-pixel-sm bg-pixel-panel overflow-hidden">
+          <CardContent className="p-5 flex items-center justify-between">
+           <div className="space-y-1">
+            <p className="font-retro text-[10px] text-pixel-lavender uppercase tracking-wider">Lengkap</p>
+            <h3 className="text-2xl font-extrabold text-pixel-green">{gradeTrackingStats.completed}</h3>
+           </div>
+           <div className="p-2.5 bg-pixel-green/10 rounded-none text-pixel-green">
+            <CheckCircle className="w-5 h-5" />
+           </div>
+          </CardContent>
+         </Card>
+
+         <Card className="border-pixel-gray/30 shadow-pixel-sm bg-pixel-panel overflow-hidden">
+          <CardContent className="p-5 flex items-center justify-between">
+           <div className="space-y-1">
+            <p className="font-retro text-[10px] text-pixel-lavender uppercase tracking-wider">Sebagian</p>
+            <h3 className="text-2xl font-extrabold text-pixel-orange">{gradeTrackingStats.partial}</h3>
+           </div>
+           <div className="p-2.5 bg-amber-950/20 rounded-none text-pixel-orange">
+            <AlertCircle className="w-5 h-5" />
+           </div>
+          </CardContent>
+         </Card>
+
+         <Card className="border-pixel-gray/30 shadow-pixel-sm bg-pixel-panel overflow-hidden">
+          <CardContent className="p-5 flex items-center justify-between">
+           <div className="space-y-1">
+            <p className="font-retro text-[10px] text-pixel-lavender uppercase tracking-wider">Belum Menilai</p>
+            <h3 className="text-2xl font-extrabold text-pixel-red">{gradeTrackingStats.notStarted}</h3>
+           </div>
+           <div className="p-2.5 bg-pixel-red/10 rounded-none text-pixel-red">
+            <X className="w-5 h-5" />
+           </div>
+          </CardContent>
+         </Card>
+        </div>
+
+        {/* Broadcast WhatsApp & Actions */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-pixel-navy/50 p-4 border border-pixel-gray/30">
+         <div className="space-y-1">
+          <h4 className="font-bold text-sm text-pixel-white">Rekap Penilaian Pelatih</h4>
+          <p className="text-xs text-pixel-lavender">Salin format laporan pengingat untuk seluruh pelatih yang belum melengkapi penilaian siswa.</p>
+         </div>
+         <Button onClick={copyAllGradeTrackingToWhatsApp} className="bg-pixel-green hover:bg-pixel-green/90 text-pixel-navy font-bold shadow-pixel-sm flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4" />
+          Salin Laporan WA (Semua)
+         </Button>
+        </div>
+
+        {/* Tracking Table */}
+        <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
+         <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
+          <table className="w-full text-left border-collapse text-sm">
+           <thead className="sticky top-0 z-20 bg-pixel-navy shadow-[0_2px_0_0_rgba(0,0,0,0.45)]">
+            <tr className="bg-pixel-navy/75 border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
+             <th className="p-4 pl-6 w-12">No</th>
+             <th className="p-4">Ekstrakurikuler</th>
+             <th className="p-4">Pelatih</th>
+             <th className="p-4 text-center">Siswa Terdaftar</th>
+             <th className="p-4 text-center">Sudah Dinilai</th>
+             <th className="p-4 text-center">Belum Dinilai</th>
+             <th className="p-4 text-center">Status</th>
+             <th className="p-4 text-center pr-6">Aksi</th>
+            </tr>
+           </thead>
+           <tbody className="divide-y-2 divide-pixel-gray/30">
+            {gradeTrackingRows.length === 0 ? (
+             <tr><td colSpan="8" className="p-8 text-center text-pixel-lavender">Tidak ada ekskul yang cocok.</td></tr>
+            ) : gradeTrackingRows.map((r, idx) => (
+             <tr key={r.id} className="hover:bg-pixel-navy/30">
+              <td className="p-4 pl-6 font-mono text-pixel-lavender">{idx + 1}</td>
+              <td className="p-4 font-semibold text-pixel-white">{r.name}</td>
+              <td className="p-4 text-pixel-peach text-sm">{r.coachName}</td>
+              <td className="p-4 text-center font-bold text-pixel-white">{r.totalStudents}</td>
+              <td className="p-4 text-center font-bold text-pixel-green">{r.gradedCount} ({r.percentage}%)</td>
+              <td className="p-4 text-center font-bold text-pixel-red">{r.pendingCount}</td>
+              <td className="p-4 text-center">
+               <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-none text-[10px] font-bold uppercase ${
+                r.status === 'not_started' ? 'bg-pixel-red/10 text-pixel-red border border-pixel-red/30' :
+                r.status === 'partial' ? 'bg-amber-900/30 text-pixel-orange border border-pixel-orange/30' :
+                'bg-pixel-green/10 text-pixel-green border border-pixel-green/30'
+               }`}>
+                {r.status === 'not_started' ? 'Belum Menilai' :
+                 r.status === 'partial' ? 'Sebagian' : 'Lengkap'}
+               </span>
+              </td>
+              <td className="p-4 text-center pr-6 text-2xs">
+               {r.status !== 'completed' ? (
+                <Button size="xs" variant="outline" onClick={() => copySingleGradeTrackingToWhatsApp(r)} className="border-pixel-gray hover:bg-pixel-navy/50 text-pixel-peach text-2xs">
+                 Salin Pengingat
+                </Button>
+               ) : (
+                <span className="text-pixel-green font-semibold">✓ Lengkap</span>
+               )}
+              </td>
+             </tr>
+            ))}
+           </tbody>
+          </table>
+         </div>
+        </div>
+       </div>
+      )}
      </div>
     )}
 
