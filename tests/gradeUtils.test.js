@@ -12,6 +12,12 @@ import {
   getEvaluationKey,
   resolvePrimaryCoach,
   sortGradesChronologically,
+  isValidGradeScoreInput,
+  parseGradeScoreForSave,
+  isScale1To10Score,
+  hasScale1To10Score,
+  convertScoreScale1To10,
+  convertGradeScale1To10,
 } from '../src/utils/gradeUtils.js'
 
 describe('gradeUtils', () => {
@@ -139,6 +145,56 @@ describe('gradeUtils', () => {
         { academic_year: '2026/2027', semester: 'Pertengahan Semester Ganjil' },
         { academic_year: '2026/2027', semester: 'Akhir Semester Genap' },
       ])
+    })
+  })
+
+  describe('validasi & konversi skala 1-10 ke 10-100', () => {
+    it('memvalidasi input skor 0-100 dan kosong', () => {
+      assert.equal(isValidGradeScoreInput(''), true)
+      assert.equal(isValidGradeScoreInput('0'), true)
+      assert.equal(isValidGradeScoreInput('100'), true)
+      assert.equal(isValidGradeScoreInput(85), true)
+      assert.equal(isValidGradeScoreInput('101'), false)
+      assert.equal(isValidGradeScoreInput('-5'), false)
+      assert.equal(isValidGradeScoreInput('abc'), false)
+    })
+
+    it('mem-parse skor untuk disimpan', () => {
+      assert.strictEqual(parseGradeScoreForSave('0'), 0)
+      assert.strictEqual(parseGradeScoreForSave('85'), 85)
+      assert.strictEqual(parseGradeScoreForSave(''), null)
+      assert.strictEqual(parseGradeScoreForSave(null), null)
+    })
+
+    it('mendeteksi skor skala 1-10 dengan tepat', () => {
+      assert.equal(isScale1To10Score(1), true)
+      assert.equal(isScale1To10Score(8), true)
+      assert.equal(isScale1To10Score(10), true)
+      assert.equal(isScale1To10Score(0), false)
+      assert.equal(isScale1To10Score(11), false)
+      assert.equal(isScale1To10Score(85), false)
+      assert.equal(isScale1To10Score(null), false)
+    })
+
+    it('mendeteksi record grade yang memiliki skor skala 1-10', () => {
+      assert.equal(hasScale1To10Score({ attitude_score: 8, skill_score: 9, activity_score: 7 }), true)
+      assert.equal(hasScale1To10Score({ attitude_score: 80, skill_score: 9, activity_score: 75 }), true)
+      assert.equal(hasScale1To10Score({ attitude_score: 80, skill_score: 90, activity_score: 75 }), false)
+      assert.equal(hasScale1To10Score({ attitude_score: 0, skill_score: null, activity_score: null }), false)
+    })
+
+    it('mengonversi skor skala 1-10 menjadi 10-100 tanpa mengubah skor >= 11 atau 0/null', () => {
+      assert.strictEqual(convertScoreScale1To10(8), 80)
+      assert.strictEqual(convertScoreScale1To10(10), 100)
+      assert.strictEqual(convertScoreScale1To10(1), 10)
+      assert.strictEqual(convertScoreScale1To10(0), 0)
+      assert.strictEqual(convertScoreScale1To10(85), 85)
+      assert.strictEqual(convertScoreScale1To10(null), null)
+
+      assert.deepEqual(
+        convertGradeScale1To10({ attitude_score: 8, skill_score: 9, activity_score: 85 }),
+        { attitude_score: 80, skill_score: 90, activity_score: 85 }
+      )
     })
   })
 })

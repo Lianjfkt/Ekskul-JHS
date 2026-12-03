@@ -1,25 +1,13 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { isValidGradeScoreInput, hasScale1To10Score, parseGradeScoreForSave } from '../src/utils/gradeUtils.js'
 
 /**
  * Logic unit tests for CoachGrades input handling & serialization
  */
 describe('CoachGrades score logic', () => {
-  // Simulates handleScoreChange validation
-  function validateScoreInput(value) {
-    if (value === '') return true
-    if (!/^\d+$/.test(value)) return false
-    const num = parseInt(value, 10)
-    if (isNaN(num) || num < 0 || num > 100) return false
-    return true
-  }
-
-  // Simulates handleSaveGrades parsing
-  function parseScoreForSave(scoreStr) {
-    return scoreStr !== '' && scoreStr !== null && scoreStr !== undefined
-      ? parseInt(scoreStr, 10)
-      : null
-  }
+  const validateScoreInput = isValidGradeScoreInput
+  const parseScoreForSave = parseGradeScoreForSave
 
   it('allows valid scores between 0 and 100 including 0', () => {
     assert.equal(validateScoreInput('0'), true)
@@ -52,5 +40,12 @@ describe('CoachGrades score logic', () => {
     assert.strictEqual(activityScore, '85')
     assert.equal(validateScoreInput(activityScore), true)
     assert.strictEqual(parseScoreForSave(activityScore), 85)
+  })
+
+  it('blocks saving when any score is on 1-10 scale', () => {
+    assert.equal(hasScale1To10Score({ attitude_score: 8, skill_score: 9, activity_score: 7 }), true)
+    assert.equal(hasScale1To10Score({ attitude_score: 80, skill_score: 10, activity_score: 85 }), true)
+    assert.equal(hasScale1To10Score({ attitude_score: 80, skill_score: 90, activity_score: 85 }), false)
+    assert.equal(hasScale1To10Score({ attitude_score: 0, skill_score: 75, activity_score: 80 }), false)
   })
 })

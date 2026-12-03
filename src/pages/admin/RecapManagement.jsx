@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { matchesClass } from '../../utils/classHelper'
 import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
-import { enrichGradeStats, matchesSemesterFilter, getDefaultGradeSemester, getDefaultEvalSemester, getDefaultAcademicYear } from '../../utils/gradeUtils'
+import { enrichGradeStats, matchesSemesterFilter, getDefaultGradeSemester, getDefaultEvalSemester, getDefaultAcademicYear, hasScale1To10Score, isScale1To10Score } from '../../utils/gradeUtils'
 import {
   buildGradeTrackingRows,
   formatAllGradeTrackingWhatsApp,
@@ -39,10 +39,14 @@ import {
  RefreshCw,
  Star,
  Trash2,
- History
+ History,
+ Pencil,
+ Sparkles
 } from 'lucide-react'
 import StudentFullGradeHistoryModal from '../../components/admin/StudentFullGradeHistoryModal'
 import GradeAuditLogsModal from '../../components/admin/GradeAuditLogsModal'
+import EditGradeModal from '../../components/admin/EditGradeModal'
+import BulkScaleConvertModal from '../../components/admin/BulkScaleConvertModal'
 import { saveAs } from 'file-saver'
 import { addKopSuratToPDF } from '../../utils/pdfHelper'
 import { isSessionApplicableToStudent, evaluateAttendanceRisk } from '../../utils/attendanceRiskEngine'
@@ -315,6 +319,9 @@ export default function RecapManagement() {
  const [selectedSessionGroup, setSelectedSessionGroup] = useState(null)
  const [auditLogsOpen, setAuditLogsOpen] = useState(false)
  const [selectedHistoryStudent, setSelectedHistoryStudent] = useState(null)
+ const [editingGrade, setEditingGrade] = useState(null)
+ const [bulkConvertOpen, setBulkConvertOpen] = useState(false)
+ const [onlyScale1To10, setOnlyScale1To10] = useState(false)
 
  // Raw data
  const [extracurriculars, setExtracurriculars] = useState([])
@@ -364,6 +371,7 @@ export default function RecapManagement() {
    setSelectedMonth('')
    setWarningTypeFilter('')
    setWarningLevelFilter('')
+   setOnlyScale1To10(false)
  }
 
  // Session Attendance tab states
@@ -765,9 +773,14 @@ export default function RecapManagement() {
     attitude: g.attitude_score !== null && g.attitude_score !== undefined ? g.attitude_score : '-',
     skill: g.skill_score !== null && g.skill_score !== undefined ? g.skill_score : '-',
     activity: g.activity_score !== null && g.activity_score !== undefined ? g.activity_score : '-',
+    attitude_score: g.attitude_score,
+    skill_score: g.skill_score,
+    activity_score: g.activity_score,
+    hasScale1To10: hasScale1To10Score(g),
     avg,
     predikat,
-    notes: g.notes || '-'
+    notes: g.notes || '-',
+    rawNotes: g.notes || ''
    }
   }).filter(row => {
    const matchEkskul = selectedEkskul ? row.ekskulId === selectedEkskul : true
@@ -780,6 +793,22 @@ export default function RecapManagement() {
    return matchEkskul && matchSemester && matchYear && matchClass && matchSearch
   })
  }, [grades, selectedEkskul, selectedSemester, selectedAcademicYear, selectedClass, searchQuery])
+
+ const scale1To10Rows = useMemo(
+  () => gradeReportRows.filter(r => r.hasScale1To10),
+  [gradeReportRows]
+ )
+
+ const displayedGradeReportRows = useMemo(
+  () => (onlyScale1To10 ? scale1To10Rows : gradeReportRows),
+  [onlyScale1To10, scale1To10Rows, gradeReportRows]
+ )
+
+ useEffect(() => {
+  if (onlyScale1To10 && scale1To10Rows.length === 0) {
+   setOnlyScale1To10(false)
+  }
+ }, [onlyScale1To10, scale1To10Rows.length])
 
  const targetGradeSemester = useMemo(
   () => selectedSemester || getDefaultGradeSemester(),
@@ -3129,6 +3158,41 @@ export default function RecapManagement() {
       </div>
 
       {gradeViewMode === 'grades' ? (
+       <div className="space-y-4">
+        {scale1To10Rows.length > 0 && (
+         <div className="p-3.5 bg-amber-500/10 border border-amber-400/50 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-amber-200">
+           <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+           <span>
+            Terdeteksi <span className="font-bold text-amber-100">{scale1To10Rows.length} data nilai</span> dengan skor berskala <span className="font-bold">1–10</span> (tidak sesuai standar 1–100).
+           </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+           <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setOnlyScale1To10(prev => !prev)}
+            className={`text-xs h-8 ${
+             onlyScale1To10
+              ? 'bg-amber-500/25 border-amber-300 text-amber-100'
+              : 'border-amber-400/50 text-amber-200 hover:bg-amber-500/20'
+            }`}
+           >
+            {onlyScale1To10 ? 'Tampilkan Semua Nilai' : `Filter Skala 1–10 (${scale1To10Rows.length})`}
+           </Button>
+           <Button
+            type="button"
+            size="sm"
+            onClick={() => setBulkConvertOpen(true)}
+            className="bg-amber-500 text-pixel-navy hover:bg-amber-400 font-bold text-xs h-8 gap-1.5"
+           >
+            <Sparkles className="w-3.5 h-3.5" />
+            Konversi Massal (×10)
+           </Button>
+          </div>
+         </div>
+        )}
        <div className="bg-pixel-panel border border-pixel-gray/30 rounded-none shadow-pixel-sm overflow-hidden">
         <div className="overflow-auto max-h-[calc(100vh-280px)] relative">
          <table className="w-full text-left border-collapse text-sm">
@@ -3148,17 +3212,17 @@ export default function RecapManagement() {
            </tr>
           </thead>
           <tbody className="divide-y-2 divide-pixel-gray/30">
-           {gradeReportRows.length === 0 ? (
+           {displayedGradeReportRows.length === 0 ? (
             <tr><td colSpan="11" className="p-8 text-center text-pixel-lavender">Tidak ada laporan nilai yang cocok.</td></tr>
-           ) : gradeReportRows.map(r => (
+           ) : displayedGradeReportRows.map(r => (
             <tr key={r.id} className="hover:bg-pixel-navy/30">
              <td className="p-4 pl-6 font-mono text-pixel-lavender">{r.nis}</td>
              <td className="p-4 font-semibold text-pixel-white">{r.studentName}</td>
              <td className="p-4 text-center text-pixel-peach">{r.class}</td>
              <td className="p-4 font-medium text-pixel-peach">{r.ekskulName}</td>
-             <td className="p-4 text-center text-pixel-peach font-semibold">{r.attitude}</td>
-             <td className="p-4 text-center text-pixel-peach font-semibold">{r.skill}</td>
-             <td className="p-4 text-center text-pixel-peach font-semibold">{r.activity}</td>
+             <td className={`p-4 text-center font-semibold ${isScale1To10Score(r.attitude_score) ? 'text-amber-300 underline decoration-dotted' : 'text-pixel-peach'}`} title={isScale1To10Score(r.attitude_score) ? 'Terindikasi skala 1-10' : undefined}>{r.attitude}</td>
+             <td className={`p-4 text-center font-semibold ${isScale1To10Score(r.skill_score) ? 'text-amber-300 underline decoration-dotted' : 'text-pixel-peach'}`} title={isScale1To10Score(r.skill_score) ? 'Terindikasi skala 1-10' : undefined}>{r.skill}</td>
+             <td className={`p-4 text-center font-semibold ${isScale1To10Score(r.activity_score) ? 'text-amber-300 underline decoration-dotted' : 'text-pixel-peach'}`} title={isScale1To10Score(r.activity_score) ? 'Terindikasi skala 1-10' : undefined}>{r.activity}</td>
              <td className="p-4 text-center font-extrabold text-pixel-white">{r.avg}</td>
              <td className="p-4 text-center">
               <span className={`inline-block w-7 h-7 rounded-none leading-7 text-center font-black text-xs ${
@@ -3170,27 +3234,52 @@ export default function RecapManagement() {
              </td>
              <td className="p-4 text-pixel-lavender italic text-xs truncate max-w-[200px]" title={r.notes}>{r.notes}</td>
              <td className="p-4 pr-6 text-center">
-              <Button
-               variant="outline"
-               size="sm"
-               onClick={() => setSelectedHistoryStudent({
-                id: r.studentId,
-                full_name: r.studentName,
-                nis: r.nis,
-                class: r.class
-               })}
-               className="gap-1 text-xs text-pixel-peach border-pixel-gray/40 hover:bg-pixel-peach/10"
-               title="Lihat Riwayat Nilai Siswa"
-              >
-               <History className="w-3.5 h-3.5" />
-               Riwayat
-              </Button>
+              <div className="inline-flex items-center justify-center gap-1.5">
+               <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditingGrade({
+                 id: r.id,
+                 studentName: r.studentName,
+                 nis: r.nis,
+                 class: r.class,
+                 ekskulName: r.ekskulName,
+                 semester: r.semester,
+                 academicYear: r.academicYear,
+                 attitude_score: r.attitude_score,
+                 skill_score: r.skill_score,
+                 activity_score: r.activity_score,
+                 notes: r.rawNotes,
+                })}
+                className="gap-1 text-xs text-pixel-blue border-pixel-blue/40 hover:bg-pixel-blue/10"
+                title="Edit Nilai Siswa"
+               >
+                <Pencil className="w-3.5 h-3.5" />
+                Edit
+               </Button>
+               <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedHistoryStudent({
+                 id: r.studentId,
+                 full_name: r.studentName,
+                 nis: r.nis,
+                 class: r.class
+                })}
+                className="gap-1 text-xs text-pixel-peach border-pixel-gray/40 hover:bg-pixel-peach/10"
+                title="Lihat Riwayat Nilai Siswa"
+               >
+                <History className="w-3.5 h-3.5" />
+                Riwayat
+               </Button>
+              </div>
              </td>
             </tr>
            ))}
           </tbody>
          </table>
         </div>
+       </div>
        </div>
       ) : (
        <div className="space-y-6">
@@ -3757,6 +3846,27 @@ export default function RecapManagement() {
    <GradeAuditLogsModal
     isOpen={auditLogsOpen}
     onClose={() => setAuditLogsOpen(false)}
+   />
+
+   {/* Edit Grade Modal (Admin) */}
+   <EditGradeModal
+    isOpen={!!editingGrade}
+    onClose={() => setEditingGrade(null)}
+    grade={editingGrade}
+    onSaved={(gradeId, updates) => {
+     setGrades(prev => prev.map(g => g.id === gradeId ? { ...g, ...updates } : g))
+    }}
+   />
+
+   {/* Bulk Scale 1-10 -> 10-100 Convert Modal (Admin) */}
+   <BulkScaleConvertModal
+    isOpen={bulkConvertOpen}
+    onClose={() => setBulkConvertOpen(false)}
+    rows={scale1To10Rows}
+    onConverted={(updatedMap) => {
+     setGrades(prev => prev.map(g => updatedMap.has(g.id) ? { ...g, ...updatedMap.get(g.id) } : g))
+     setOnlyScale1To10(false)
+    }}
    />
   </div>
  )

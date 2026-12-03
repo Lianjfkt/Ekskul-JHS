@@ -20,6 +20,10 @@ import {
   getDefaultAcademicYear,
   getDefaultGradeSemester,
   getAcademicYearDateRange,
+  isValidGradeScoreInput,
+  isScale1To10Score,
+  hasScale1To10Score,
+  convertGradeScale1To10,
 } from '../../utils/gradeUtils'
 
 export default function CoachGrades() {
@@ -211,15 +215,20 @@ export default function CoachGrades() {
  }
 
  const handleScoreChange = useCallback((studentId, field, value) => {
- // Client-side score validation: must be a number between 0 and 100 or empty
- if (value !== '') {
- const num = parseInt(value)
- if (isNaN(num) || num < 0 || num > 100) return
- }
- setGradesSheet(sheet => ({
- ...sheet,
- [studentId]: { ...sheet[studentId], [field]: value }
- }))
+  // Client-side score validation: hanya digit bulat 0-100 atau kosong
+  if (!isValidGradeScoreInput(value)) return
+  setGradesSheet(sheet => ({
+   ...sheet,
+   [studentId]: { ...sheet[studentId], [field]: value }
+  }))
+ }, [])
+
+ const handleScoreBlur = useCallback((value) => {
+  if (isScale1To10Score(value)) {
+   toast.warning(
+    `Nilai "${value}" terdeteksi skala 1–10. Gunakan standar 0–100 (contoh: ${Number(value) * 10}, bukan ${value}).`
+   )
+  }
  }, [])
 
   const handleNotesChange = useCallback((studentId, notes) => {
@@ -231,9 +240,19 @@ export default function CoachGrades() {
 
   // Bulk grade helpers
   const handleBulkSetScore = (field) => {
+    if (!isValidGradeScoreInput(bulkScoreValue) || bulkScoreValue === '') {
+      toast.warning('Masukkan nilai valid antara 0 - 100')
+      return
+    }
     const num = parseInt(bulkScoreValue, 10)
     if (isNaN(num) || num < 0 || num > 100) {
       toast.warning('Masukkan nilai valid antara 0 - 100')
+      return
+    }
+    if (isScale1To10Score(num)) {
+      toast.error(
+        `Nilai ${num} menggunakan skala 1–10. Standar penilaian wajib 0–100 (contoh: ${num * 10}).`
+      )
       return
     }
     const ids = Array.from(selectedIds)
@@ -249,19 +268,26 @@ export default function CoachGrades() {
 
   const handleBulkFillFromAttendance = () => {
     const ids = Array.from(selectedIds)
+    let hasLowPct = false
     setGradesSheet((sheet) => {
       const next = { ...sheet }
       students.forEach((st) => {
         if (ids.includes(st.id)) {
+          const pct = st.attendancePercentage ?? 0
+          if (isScale1To10Score(pct)) hasLowPct = true
           next[st.id] = {
             ...(next[st.id] || {}),
-            activity_score: String(st.attendancePercentage ?? 0),
+            activity_score: String(pct),
           }
         }
       })
       return next
     })
-    toast.success(`Nilai aktivitas diisi dari absensi untuk ${ids.length} siswa`)
+    if (hasLowPct) {
+      toast.warning(`Nilai aktivitas diisi untuk ${ids.length} siswa. Catatan: nilai 1–10% terdeteksi skala 1–10, sesuaikan sebelum menyimpan.`)
+    } else {
+      toast.success(`Nilai aktivitas diisi dari absensi untuk ${ids.length} siswa`)
+    }
   }
 
   const handleBulkClearScores = () => {
@@ -346,6 +372,31 @@ export default function CoachGrades() {
     return chips
   }, [filterClass, filterGraded])
 
+  const scale1To10Students = useMemo(() => {
+    return students.filter((st) => hasScale1To10Score(gradesSheet[st.id]))
+  }, [students, gradesSheet])
+
+  const handleConvertSheetScale1To10 = () => {
+    setGradesSheet((sheet) => {
+      const next = { ...sheet }
+      students.forEach((st) => {
+        const cur = next[st.id]
+        if (!cur || !hasScale1To10Score(cur)) return
+        const converted = convertGradeScale1To10(cur)
+        next[st.id] = {
+          ...cur,
+          attitude_score: converted.attitude_score !== null ? String(converted.attitude_score) : '',
+          skill_score: converted.skill_score !== null ? String(converted.skill_score) : '',
+          activity_score: converted.activity_score !== null ? String(converted.activity_score) : '',
+        }
+      })
+      return next
+    })
+    setErrorMsg('')
+    soundManager.playSuccess?.()
+    toast.success('Semua nilai berskala 1–10 berhasil dikonversi ke skala 10–100 (×10).')
+  }
+
   const handleResetFilters = () => {
     setSearchQuery('')
     setFilterClass('')
@@ -393,6 +444,20 @@ export default function CoachGrades() {
  if (recordsToUpsert.length === 0) {
  toast.info('Belum ada nilai yang diisi untuk disimpan.')
  return
+ }
+
+ const invalidScaleRecords = recordsToUpsert.filter((r) => hasScale1To10Score(r))
+ if (invalidScaleRecords.length > 0) {
+  const sampleNames = invalidScaleRecords
+   .slice(0, 3)
+   .map((r) => students.find((s) => s.id === r.student_id)?.full_name || 'Siswa')
+   .join(', ')
+  const extra = invalidScaleRecords.length > 3 ? ` (+${invalidScaleRecords.length - 3} lainnya)` : ''
+  const msg = `Tidak dapat menyimpan! Ditemukan ${invalidScaleRecords.length} siswa dengan nilai berskala 1–10 (${sampleNames}${extra}). Standar penilaian wajib menggunakan skala 0–100 (contoh: 80, bukan 8).`
+  setErrorMsg(msg)
+  soundManager.playError()
+  toast.error(msg)
+  return
  }
 
  const { error: upsertError } = await supabase
@@ -506,6 +571,37 @@ export default function CoachGrades() {
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Panduan Kriteria Penilaian */}
+            <div className="p-3.5 bg-pixel-blue/10 border border-pixel-blue/40 text-xs text-pixel-lavender flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Info className="w-4 h-4 text-pixel-blue shrink-0" />
+                <span>
+                  <span className="font-bold text-pixel-white">Kriteria Penilaian (Skala 0–100):</span>{' '}
+                  A ≥ 90 • B ≥ 75 • C ≥ 60 • D &lt; 60. <span className="text-amber-300 font-semibold">Jangan gunakan skala 1–10</span> (isi <span className="font-mono text-pixel-white">80</span>, bukan <span className="font-mono text-pixel-white">8</span>).
+                </span>
+              </div>
+            </div>
+
+            {scale1To10Students.length > 0 && (
+              <div className="p-3.5 bg-amber-500/10 border border-amber-400/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-amber-200">
+                  <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    Terdeteksi <span className="font-bold text-amber-100">{scale1To10Students.length} siswa</span> dengan nilai berskala <span className="font-bold">1–10</span>. Nilai berskala 1–10 tidak dapat disimpan.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleConvertSheetScale1To10}
+                  className="bg-amber-500 text-pixel-navy hover:bg-amber-400 font-bold text-xs h-8 gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Konversi ke Skala 10–100 (×10)
+                </Button>
+              </div>
+            )}
+
             <SmartToolbar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
@@ -696,32 +792,59 @@ export default function CoachGrades() {
                               <td className="px-3 py-3.5">
                                 <Input
                                   type="text"
+                                  inputMode="numeric"
                                   aria-label={`Nilai sikap ${student.full_name}`}
                                   value={studentGr.attitude_score}
                                   onChange={(e) => handleScoreChange(student.id, 'attitude_score', e.target.value)}
+                                  onBlur={(e) => handleScoreBlur(e.target.value)}
                                   placeholder="0-100"
-                                  className="text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 border-pixel-gray/50 focus-visible:border-pixel-blue"
+                                  className={`text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 focus-visible:border-pixel-blue ${
+                                    isScale1To10Score(studentGr.attitude_score)
+                                      ? 'border-amber-400 text-amber-300'
+                                      : 'border-pixel-gray/50'
+                                  }`}
                                 />
+                                {isScale1To10Score(studentGr.attitude_score) && (
+                                  <p className="text-[10px] text-amber-300 text-center mt-0.5">Skala 1–10?</p>
+                                )}
                               </td>
                               <td className="px-3 py-3.5">
                                 <Input
                                   type="text"
+                                  inputMode="numeric"
                                   aria-label={`Nilai keterampilan ${student.full_name}`}
                                   value={studentGr.skill_score}
                                   onChange={(e) => handleScoreChange(student.id, 'skill_score', e.target.value)}
+                                  onBlur={(e) => handleScoreBlur(e.target.value)}
                                   placeholder="0-100"
-                                  className="text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 border-pixel-gray/50 focus-visible:border-pixel-blue"
+                                  className={`text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 focus-visible:border-pixel-blue ${
+                                    isScale1To10Score(studentGr.skill_score)
+                                      ? 'border-amber-400 text-amber-300'
+                                      : 'border-pixel-gray/50'
+                                  }`}
                                 />
+                                {isScale1To10Score(studentGr.skill_score) && (
+                                  <p className="text-[10px] text-amber-300 text-center mt-0.5">Skala 1–10?</p>
+                                )}
                               </td>
                               <td className="px-3 py-3.5">
                                 <Input
                                   type="text"
+                                  inputMode="numeric"
                                   aria-label={`Nilai aktivitas ${student.full_name}`}
                                   value={studentGr.activity_score}
                                   onChange={(e) => handleScoreChange(student.id, 'activity_score', e.target.value)}
+                                  onBlur={(e) => handleScoreBlur(e.target.value)}
                                   placeholder="0-100"
-                                  className="text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 border-pixel-gray/50 focus-visible:border-pixel-blue"
+                                  className={`text-center font-mono font-bold text-pixel-white bg-pixel-navy/60 focus-visible:border-pixel-blue ${
+                                    isScale1To10Score(studentGr.activity_score)
+                                      ? 'border-amber-400 text-amber-300'
+                                      : 'border-pixel-gray/50'
+                                  }`}
                                 />
+                                {isScale1To10Score(studentGr.activity_score) && (
+                                  <p className="text-[10px] text-amber-300 text-center mt-0.5">Skala 1–10?</p>
+                                )}
                               </td>
                               <td className="px-4 py-3.5">
                                 <Input

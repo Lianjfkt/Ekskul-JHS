@@ -172,3 +172,89 @@ export function sortGradesChronologically(grades) {
     return (SEMESTER_ORDER[a.semester] || 0) - (SEMESTER_ORDER[b.semester] || 0)
   })
 }
+
+/**
+ * Validasi input skor (0-100 atau kosong/null).
+ *
+ * @param {string|number|null|undefined} value
+ * @returns {boolean}
+ */
+export function isValidGradeScoreInput(value) {
+  if (value === '' || value === null || value === undefined) return true
+  const str = String(value)
+  if (!/^\d+$/.test(str)) return false
+  const num = parseInt(str, 10)
+  return !isNaN(num) && num >= 0 && num <= 100
+}
+
+/**
+ * Parse input skor menjadi integer (0-100) atau null jika kosong.
+ *
+ * @param {string|number|null|undefined} value
+ * @returns {number|null}
+ */
+export function parseGradeScoreForSave(value) {
+  if (value === '' || value === null || value === undefined) return null
+  const str = String(value).trim()
+  if (str === '') return null
+  const num = parseInt(str, 10)
+  if (isNaN(num) || num < 0 || num > 100) return null
+  return num
+}
+
+/**
+ * Cek apakah sebuah skor berada pada rentang skala 1-10 (terindikasi salah skala input).
+ * Nilai 0 tidak dianggap skala 1-10 karena 0 tetap 0 jika dikali 10.
+ *
+ * @param {number|string|null|undefined} score
+ * @returns {boolean}
+ */
+export function isScale1To10Score(score) {
+  if (score === '' || score === null || score === undefined) return false
+  const num = Number(score)
+  return !isNaN(num) && Number.isInteger(num) && num >= 1 && num <= 10
+}
+
+/**
+ * Cek apakah satu record grade memiliki minimal satu skor berskala 1-10.
+ *
+ * @param {{ attitude_score?: number|null, skill_score?: number|null, activity_score?: number|null }} grade
+ * @returns {boolean}
+ */
+export function hasScale1To10Score(grade) {
+  if (!grade) return false
+  return (
+    isScale1To10Score(grade.attitude_score) ||
+    isScale1To10Score(grade.skill_score) ||
+    isScale1To10Score(grade.activity_score)
+  )
+}
+
+/**
+ * Konversi skor skala 1-10 menjadi 10-100 (dikali 10).
+ * Skor 0, > 10, atau null/undefined tidak diubah.
+ *
+ * @param {number|string|null|undefined} score
+ * @returns {number|null}
+ */
+export function convertScoreScale1To10(score) {
+  if (score === '' || score === null || score === undefined) return null
+  const num = Number(score)
+  if (isNaN(num)) return null
+  if (num >= 1 && num <= 10) return Math.round(num * 10)
+  return num
+}
+
+/**
+ * Konversi seluruh aspek skor pada satu record grade dari skala 1-10 ke 10-100.
+ *
+ * @param {{ attitude_score?: number|null, skill_score?: number|null, activity_score?: number|null }} grade
+ * @returns {{ attitude_score: number|null, skill_score: number|null, activity_score: number|null }}
+ */
+export function convertGradeScale1To10(grade) {
+  return {
+    attitude_score: convertScoreScale1To10(grade?.attitude_score),
+    skill_score: convertScoreScale1To10(grade?.skill_score),
+    activity_score: convertScoreScale1To10(grade?.activity_score),
+  }
+}
