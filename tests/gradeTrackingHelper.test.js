@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildGradeTrackingRows,
+  buildUngradedStudentRows,
   formatAllGradeTrackingWhatsApp,
   formatSingleGradeTrackingWhatsApp,
 } from '../src/utils/gradeTrackingHelper.js'
@@ -41,11 +42,11 @@ const sampleEkskuls = [
 ]
 
 const sampleEnrollments = [
-  { student_id: 's-1', extracurricular_id: 'ek-1', student: { class: '7A' } },
-  { student_id: 's-2', extracurricular_id: 'ek-1', student: { class: '7B' } },
-  { student_id: 's-3', extracurricular_id: 'ek-2', student: { class: '8A' } },
-  { student_id: 's-4', extracurricular_id: 'ek-2', student: { class: '8B' } },
-  { student_id: 's-5', extracurricular_id: 'ek-3', student: { class: '9A' } },
+  { student_id: 's-1', extracurricular_id: 'ek-1', student: { nis: '1001', full_name: 'Ahmad Fauzi', class: '7A' } },
+  { student_id: 's-2', extracurricular_id: 'ek-1', student: { nis: '1002', full_name: 'Bella Safira', class: '7B' } },
+  { student_id: 's-3', extracurricular_id: 'ek-2', student: { nis: '1003', full_name: 'Citra Dewi', class: '8A' } },
+  { student_id: 's-4', extracurricular_id: 'ek-2', student: { nis: '1004', full_name: 'Doni Pratama', class: '8B' } },
+  { student_id: 's-5', extracurricular_id: 'ek-3', student: { nis: '1005', full_name: 'Eka Putri', class: '9A' } },
 ]
 
 const sampleGrades = [
@@ -129,7 +130,13 @@ describe('gradeTrackingHelper', () => {
         partial: 1,
         notStarted: 1,
         incompleteCount: 2,
+        totalPendingStudents: 3,
       })
+
+      assert.equal(rows[0].pendingStudents.length, 2)
+      assert.equal(rows[1].pendingStudents.length, 1)
+      assert.equal(rows[1].pendingStudents[0].fullName, 'Doni Pratama')
+      assert.equal(rows[2].pendingStudents.length, 0)
     })
 
     it('mendukung filter searchQuery, selectedCoach, selectedEkskul, dan selectedClass', () => {
@@ -232,6 +239,70 @@ describe('gradeTrackingHelper', () => {
       assert.ok(text.includes('*Basket*'))
       assert.ok(text.includes('*Akhir Semester Ganjil (2026/2027)*'))
       assert.ok(text.includes('0 dari 20 siswa dinilai (kurang 20 siswa)'))
+    })
+
+    it('menyertakan daftar siswa yang belum dinilai jika tersedia', () => {
+      const text = formatSingleGradeTrackingWhatsApp({
+        row: {
+          name: 'Basket',
+          coachName: 'Budi Santoso',
+          totalStudents: 2,
+          gradedCount: 0,
+          pendingCount: 2,
+          status: 'not_started',
+          pendingStudents: [
+            { fullName: 'Ahmad Fauzi', studentClass: '7A' },
+            { fullName: 'Bella Safira', studentClass: '7B' },
+          ],
+        },
+        targetSemester: 'Akhir Semester Ganjil',
+        targetAcademicYear: '2026/2027',
+      })
+
+      assert.ok(text.includes('Daftar siswa yang belum dinilai:'))
+      assert.ok(text.includes('1. Ahmad Fauzi (7A)'))
+      assert.ok(text.includes('2. Bella Safira (7B)'))
+    })
+  })
+
+  describe('buildUngradedStudentRows', () => {
+    it('mengembalikan daftar datar siswa yang belum dinilai beserta filter pencarian dan kelas', () => {
+      const allPending = buildUngradedStudentRows({
+        extracurriculars: sampleEkskuls,
+        enrollments: sampleEnrollments,
+        grades: sampleGrades,
+        targetSemester: 'Akhir Semester Ganjil',
+        targetAcademicYear: '2026/2027',
+      })
+
+      assert.equal(allPending.length, 3)
+      assert.deepEqual(
+        allPending.map((s) => `${s.ekskulName}:${s.fullName}`),
+        ['Basket:Ahmad Fauzi', 'Basket:Bella Safira', 'Pramuka:Doni Pratama']
+      )
+
+      const filteredByName = buildUngradedStudentRows({
+        extracurriculars: sampleEkskuls,
+        enrollments: sampleEnrollments,
+        grades: sampleGrades,
+        targetSemester: 'Akhir Semester Ganjil',
+        targetAcademicYear: '2026/2027',
+        filters: { searchQuery: 'doni' },
+      })
+      assert.equal(filteredByName.length, 1)
+      assert.equal(filteredByName[0].studentId, 's-4')
+      assert.equal(filteredByName[0].coachName, 'Andi Wijaya, Siti Aminah')
+
+      const filteredByNis = buildUngradedStudentRows({
+        extracurriculars: sampleEkskuls,
+        enrollments: sampleEnrollments,
+        grades: sampleGrades,
+        targetSemester: 'Akhir Semester Ganjil',
+        targetAcademicYear: '2026/2027',
+        filters: { searchQuery: '1002' },
+      })
+      assert.equal(filteredByNis.length, 1)
+      assert.equal(filteredByNis[0].fullName, 'Bella Safira')
     })
   })
 })

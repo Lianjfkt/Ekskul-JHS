@@ -4,6 +4,7 @@ import { fetchAllPaginated, withTimeout } from '../../utils/supabaseHelper'
 import { enrichGradeStats, matchesSemesterFilter, getDefaultGradeSemester, getDefaultEvalSemester, getDefaultAcademicYear, hasScale1To10Score, isScale1To10Score } from '../../utils/gradeUtils'
 import {
   buildGradeTrackingRows,
+  buildUngradedStudentRows,
   formatAllGradeTrackingWhatsApp,
   formatSingleGradeTrackingWhatsApp,
 } from '../../utils/gradeTrackingHelper'
@@ -41,7 +42,8 @@ import {
  Trash2,
  History,
  Pencil,
- Sparkles
+ Sparkles,
+ Eye
 } from 'lucide-react'
 import StudentFullGradeHistoryModal from '../../components/admin/StudentFullGradeHistoryModal'
 import GradeAuditLogsModal from '../../components/admin/GradeAuditLogsModal'
@@ -347,6 +349,8 @@ export default function RecapManagement() {
  const [trackingEndDate, setTrackingEndDate] = useState(getSundayOfCurrentWeek())
  const [evalViewMode, setEvalViewMode] = useState('submitted') // 'submitted' | 'pending'
  const [gradeViewMode, setGradeViewMode] = useState('grades') // 'grades' | 'tracking'
+ const [gradeStatusFilter, setGradeStatusFilter] = useState('all') // 'all' | 'graded' | 'ungraded'
+ const [selectedTrackingEkskul, setSelectedTrackingEkskul] = useState(null)
 
  const hasActiveFilters = Boolean(
    searchQuery ||
@@ -757,17 +761,52 @@ export default function RecapManagement() {
 
  // ─── Tab 3: Grade Report ───────────────────────────────────────────────────
 
+ const targetGradeSemester = useMemo(
+  () => selectedSemester || getDefaultGradeSemester(),
+  [selectedSemester]
+ )
+
+ const targetGradeAcademicYear = useMemo(
+  () => selectedAcademicYear || getDefaultAcademicYear(),
+  [selectedAcademicYear]
+ )
+
+ const ekskulCoachMap = useMemo(() => {
+  const map = new Map()
+  extracurriculars.forEach((ek) => {
+   const coachNames = [ek.coach?.full_name, ek.coach2?.full_name, ek.coach3?.full_name]
+    .filter(Boolean)
+    .join(', ') || '-'
+   map.set(ek.id, {
+    coachName: coachNames,
+    coachIds: [ek.coach_id, ek.coach_id_2, ek.coach_id_3].filter(Boolean),
+   })
+  })
+  return map
+ }, [extracurriculars])
+
  const gradeReportRows = useMemo(() => {
-  return grades.map(g => {
+  return grades
+   .filter((g) => {
+    const hasAnyScore = [g.attitude_score, g.skill_score, g.activity_score].some(
+     (s) => s !== null && s !== undefined && s !== ''
+    )
+    return hasAnyScore
+   })
+   .map(g => {
    const { avg, predikat } = enrichGradeStats(g)
+   const coachInfo = ekskulCoachMap.get(g.extracurricular_id)
    return {
     id: g.id,
+    isUngraded: false,
     studentId: g.student?.id || g.student_id,
     nis: g.student?.nis || '-',
     studentName: g.student?.full_name || 'Unknown',
     class: g.student?.class || '-',
     ekskulId: g.extracurricular_id,
     ekskulName: g.extracurricular?.name || 'Deleted Ekskul',
+    coachName: coachInfo?.coachName || '-',
+    coachIds: coachInfo?.coachIds || [],
     semester: g.semester,
     academicYear: g.academic_year,
     attitude: g.attitude_score !== null && g.attitude_score !== undefined ? g.attitude_score : '-',
@@ -779,46 +818,97 @@ export default function RecapManagement() {
     hasScale1To10: hasScale1To10Score(g),
     avg,
     predikat,
+    statusLabel: 'Sudah Dinilai',
     notes: g.notes || '-',
     rawNotes: g.notes || ''
    }
   }).filter(row => {
    const matchEkskul = selectedEkskul ? row.ekskulId === selectedEkskul : true
+   const matchCoach = selectedCoach ? row.coachIds.includes(selectedCoach) : true
    const matchSemester = selectedSemester ? row.semester === selectedSemester : true
    const matchYear = selectedAcademicYear ? row.academicYear === selectedAcademicYear : true
    const matchClass = selectedClass ? matchesClass(row.class, selectedClass) : true
    const matchSearch = searchQuery
-    ? row.studentName.toLowerCase().includes(searchQuery.toLowerCase()) || row.nis.includes(searchQuery)
+    ? row.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      row.nis.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      row.ekskulName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      row.coachName.toLowerCase().includes(searchQuery.toLowerCase())
     : true
-   return matchEkskul && matchSemester && matchYear && matchClass && matchSearch
+   return matchEkskul && matchCoach && matchSemester && matchYear && matchClass && matchSearch
   })
- }, [grades, selectedEkskul, selectedSemester, selectedAcademicYear, selectedClass, searchQuery])
+ }, [grades, ekskulCoachMap, selectedEkskul, selectedCoach, selectedSemester, selectedAcademicYear, selectedClass, searchQuery])
+
+ const ungradedStudentRows = useMemo(() => {
+  return buildUngradedStudentRows({
+   extracurriculars,
+   enrollments,
+   grades,
+   targetSemester: targetGradeSemester,
+   targetAcademicYear: targetGradeAcademicYear,
+   filters: {
+    searchQuery,
+    selectedEkskul,
+    selectedCoach,
+    selectedClass,
+   },
+  })
+ }, [
+  extracurriculars,
+  enrollments,
+  grades,
+  targetGradeSemester,
+  targetGradeAcademicYear,
+  searchQuery,
+  selectedEkskul,
+  selectedCoach,
+  selectedClass,
+ ])
+
+ const ungradedGradeReportRows = useMemo(() => {
+  return ungradedStudentRows.map((u) => ({
+   id: `ungraded::${u.id}`,
+   isUngraded: true,
+   studentId: u.studentId,
+   nis: u.nis,
+   studentName: u.fullName,
+   class: u.studentClass,
+   ekskulId: u.ekskulId,
+   ekskulName: u.ekskulName,
+   coachName: u.coachName,
+   semester: targetGradeSemester,
+   academicYear: targetGradeAcademicYear,
+   attitude: '-',
+   skill: '-',
+   activity: '-',
+   attitude_score: null,
+   skill_score: null,
+   activity_score: null,
+   hasScale1To10: false,
+   avg: '-',
+   predikat: '-',
+   statusLabel: 'Belum Dinilai',
+   notes: `Belum dinilai (${u.coachName})`,
+   rawNotes: '',
+  }))
+ }, [ungradedStudentRows, targetGradeSemester, targetGradeAcademicYear])
 
  const scale1To10Rows = useMemo(
   () => gradeReportRows.filter(r => r.hasScale1To10),
   [gradeReportRows]
  )
 
- const displayedGradeReportRows = useMemo(
-  () => (onlyScale1To10 ? scale1To10Rows : gradeReportRows),
-  [onlyScale1To10, scale1To10Rows, gradeReportRows]
- )
+ const displayedGradeReportRows = useMemo(() => {
+  if (onlyScale1To10) return scale1To10Rows
+  if (gradeStatusFilter === 'graded') return gradeReportRows
+  if (gradeStatusFilter === 'ungraded') return ungradedGradeReportRows
+  return [...gradeReportRows, ...ungradedGradeReportRows]
+ }, [onlyScale1To10, scale1To10Rows, gradeStatusFilter, gradeReportRows, ungradedGradeReportRows])
 
  useEffect(() => {
   if (onlyScale1To10 && scale1To10Rows.length === 0) {
    setOnlyScale1To10(false)
   }
  }, [onlyScale1To10, scale1To10Rows.length])
-
- const targetGradeSemester = useMemo(
-  () => selectedSemester || getDefaultGradeSemester(),
-  [selectedSemester]
- )
-
- const targetGradeAcademicYear = useMemo(
-  () => selectedAcademicYear || getDefaultAcademicYear(),
-  [selectedAcademicYear]
- )
 
  const { rows: gradeTrackingRows, stats: gradeTrackingStats } = useMemo(() => {
   return buildGradeTrackingRows({
@@ -1240,8 +1330,29 @@ export default function RecapManagement() {
    return
   }
 
-  const rows = gradeReportRows.map(r => [r.nis, r.studentName, r.class, r.ekskulName, r.semester, r.academicYear, r.attitude, r.skill, r.activity, r.avg, r.predikat, r.notes])
-  exportToExcel(rows, ['NIS','Nama Siswa','Kelas','Ekstrakurikuler','Semester','Tahun Ajaran','Nilai Sikap','Nilai Keterampilan','Nilai Pengetahuan','Rata-rata','Predikat','Catatan'], 'Laporan Nilai', 'rekap_nilai_siswa.xlsx')
+  const rows = displayedGradeReportRows.map(r => [
+   r.nis,
+   r.studentName,
+   r.class,
+   r.ekskulName,
+   r.coachName,
+   r.semester,
+   r.academicYear,
+   r.attitude,
+   r.skill,
+   r.activity,
+   r.avg,
+   r.predikat,
+   r.statusLabel,
+   r.notes
+  ])
+  const suffix = gradeStatusFilter === 'ungraded' ? '_belum_dinilai' : gradeStatusFilter === 'graded' ? '_sudah_dinilai' : ''
+  exportToExcel(
+   rows,
+   ['NIS', 'Nama Siswa', 'Kelas', 'Ekstrakurikuler', 'Pelatih', 'Semester', 'Tahun Ajaran', 'Nilai Sikap', 'Nilai Keterampilan', 'Nilai Pengetahuan', 'Rata-rata', 'Predikat', 'Status Penilaian', 'Catatan'],
+   'Laporan Nilai',
+   `rekap_nilai_siswa${suffix}.xlsx`
+  )
  }
 
  const copyAllGradeTrackingToWhatsApp = () => {
@@ -2099,7 +2210,8 @@ export default function RecapManagement() {
         placeholder={
          activeTab === 'overview' ? "Cari ekskul atau pelatih..." :
          activeTab === 'fillTracking' ? "Cari ekskul atau pelatih..." :
-         activeTab === 'grades' && gradeViewMode === 'tracking' ? "Cari ekskul atau pelatih..." :
+         activeTab === 'grades' && gradeViewMode === 'tracking' ? "Cari ekskul, pelatih, atau siswa..." :
+         activeTab === 'grades' ? "Cari nama siswa, NIS, ekskul, atau pelatih..." :
          activeTab === 'coachSessions' ? "Cari pelatih, ekskul atau materi..." :
          activeTab === 'activity' ? "Cari nama ekskul..." :
          activeTab === 'coachEvaluations' ? "Cari pelatih, ekskul, siswa, atau saran..." :
@@ -2151,7 +2263,7 @@ export default function RecapManagement() {
 
       {(activeTab === 'attendance' || activeTab === 'grades') && (
        <>
-        {activeTab === 'grades' && gradeViewMode === 'tracking' && (
+        {activeTab === 'grades' && (
          <select value={selectedCoach} onChange={e => setSelectedCoach(e.target.value)} className="text-sm border border-pixel-gray rounded-none px-3 py-2 bg-pixel-panel text-pixel-peach focus:outline-none focus:ring-2 focus:ring-indigo-300">
           <option value="">Semua Pelatih</option>
           {coaches.map(c => <option key={c.id} value={c.id}>{c.full_name}</option>)}
@@ -2316,7 +2428,10 @@ export default function RecapManagement() {
         (activeTab === 'overview' && filteredEkskulSummaries.length === 0) ||
         (activeTab === 'fillTracking' && fillTrackingRows.length === 0) ||
         (activeTab === 'attendance' && attendanceReportRows.length === 0) ||
-        (activeTab === 'grades' && (gradeViewMode === 'tracking' ? gradeTrackingRows.length === 0 : gradeReportRows.length === 0)) ||
+        (activeTab === 'grades' && (
+          gradeViewMode === 'tracking' ? gradeTrackingRows.length === 0 :
+          displayedGradeReportRows.length === 0
+        )) ||
         (activeTab === 'coachSessions' && coachSessionReportRows.length === 0) ||
         (activeTab === 'warnings' && warningRows.length === 0) ||
         (activeTab === 'activity' && ekskulActivityRanking.length === 0) ||
@@ -2338,7 +2453,10 @@ export default function RecapManagement() {
           {activeTab === 'overview' ? filteredEkskulSummaries.length :
            activeTab === 'fillTracking' ? fillTrackingRows.length :
            activeTab === 'attendance' ? attendanceReportRows.length :
-           activeTab === 'grades' ? (gradeViewMode === 'tracking' ? gradeTrackingRows.length : gradeReportRows.length) :
+           activeTab === 'grades' ? (
+            gradeViewMode === 'tracking' ? gradeTrackingRows.length :
+            displayedGradeReportRows.length
+           ) :
            activeTab === 'coachSessions' ? coachSessionReportRows.length :
            activeTab === 'warnings' ? warningRows.length :
            activeTab === 'activity' ? ekskulActivityRanking.length :
@@ -3138,7 +3256,7 @@ export default function RecapManagement() {
            : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
          }`}
         >
-         Data Nilai ({gradeReportRows.length})
+         Data Nilai ({gradeReportRows.length + ungradedGradeReportRows.length})
         </button>
         <button
          type="button"
@@ -3159,6 +3277,48 @@ export default function RecapManagement() {
 
       {gradeViewMode === 'grades' ? (
        <div className="space-y-4">
+        {/* Filter Status Penilaian */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-pixel-navy/40 p-3 border border-pixel-gray/30">
+         <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-pixel-lavender font-semibold mr-1">Status Penilaian:</span>
+          <button
+           type="button"
+           onClick={() => { setOnlyScale1To10(false); setGradeStatusFilter('all') }}
+           className={`px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+            !onlyScale1To10 && gradeStatusFilter === 'all'
+             ? 'bg-pixel-blue/20 text-pixel-blue border-pixel-blue'
+             : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
+           }`}
+          >
+           Semua ({gradeReportRows.length + ungradedGradeReportRows.length})
+          </button>
+          <button
+           type="button"
+           onClick={() => { setOnlyScale1To10(false); setGradeStatusFilter('graded') }}
+           className={`px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+            !onlyScale1To10 && gradeStatusFilter === 'graded'
+             ? 'bg-pixel-green/20 text-pixel-green border-pixel-green'
+             : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
+           }`}
+          >
+           Sudah Dinilai ({gradeReportRows.length})
+          </button>
+          <button
+           type="button"
+           onClick={() => { setOnlyScale1To10(false); setGradeStatusFilter('ungraded') }}
+           className={`px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+            !onlyScale1To10 && gradeStatusFilter === 'ungraded'
+             ? 'bg-pixel-red/20 text-pixel-red border-pixel-red'
+             : 'bg-pixel-panel text-pixel-lavender border-pixel-gray/40 hover:text-pixel-white'
+           }`}
+          >
+           Belum Dinilai ({ungradedGradeReportRows.length})
+          </button>
+         </div>
+         <span className="text-[11px] text-pixel-lavender">
+          Acuan Belum Dinilai: <strong className="text-pixel-peach">{targetGradeSemester} ({targetGradeAcademicYear})</strong>
+         </span>
+        </div>
         {scale1To10Rows.length > 0 && (
          <div className="p-3.5 bg-amber-500/10 border border-amber-400/50 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs text-amber-200">
@@ -3202,61 +3362,81 @@ export default function RecapManagement() {
             <th className="p-4">Nama Siswa</th>
             <th className="p-4 text-center">Kelas</th>
             <th className="p-4">Ekstrakurikuler</th>
+            <th className="p-4">Pelatih</th>
             <th className="p-4 text-center">Sikap</th>
             <th className="p-4 text-center">Keterampilan</th>
             <th className="p-4 text-center">Pengetahuan</th>
             <th className="p-4 text-center">Rata-rata</th>
             <th className="p-4 text-center">Predikat</th>
+            <th className="p-4 text-center">Status</th>
             <th className="p-4 max-w-[200px]">Catatan</th>
             <th className="p-4 pr-6 text-center">Aksi</th>
            </tr>
           </thead>
           <tbody className="divide-y-2 divide-pixel-gray/30">
            {displayedGradeReportRows.length === 0 ? (
-            <tr><td colSpan="11" className="p-8 text-center text-pixel-lavender">Tidak ada laporan nilai yang cocok.</td></tr>
+            <tr><td colSpan="13" className="p-8 text-center text-pixel-lavender">Tidak ada laporan nilai yang cocok.</td></tr>
            ) : displayedGradeReportRows.map(r => (
-            <tr key={r.id} className="hover:bg-pixel-navy/30">
+            <tr key={r.id} className={`hover:bg-pixel-navy/30 ${r.isUngraded ? 'bg-pixel-red/5' : ''}`}>
              <td className="p-4 pl-6 font-mono text-pixel-lavender">{r.nis}</td>
              <td className="p-4 font-semibold text-pixel-white">{r.studentName}</td>
              <td className="p-4 text-center text-pixel-peach">{r.class}</td>
              <td className="p-4 font-medium text-pixel-peach">{r.ekskulName}</td>
+             <td className="p-4 text-pixel-lavender text-xs">{r.coachName}</td>
              <td className={`p-4 text-center font-semibold ${isScale1To10Score(r.attitude_score) ? 'text-amber-300 underline decoration-dotted' : 'text-pixel-peach'}`} title={isScale1To10Score(r.attitude_score) ? 'Terindikasi skala 1-10' : undefined}>{r.attitude}</td>
              <td className={`p-4 text-center font-semibold ${isScale1To10Score(r.skill_score) ? 'text-amber-300 underline decoration-dotted' : 'text-pixel-peach'}`} title={isScale1To10Score(r.skill_score) ? 'Terindikasi skala 1-10' : undefined}>{r.skill}</td>
              <td className={`p-4 text-center font-semibold ${isScale1To10Score(r.activity_score) ? 'text-amber-300 underline decoration-dotted' : 'text-pixel-peach'}`} title={isScale1To10Score(r.activity_score) ? 'Terindikasi skala 1-10' : undefined}>{r.activity}</td>
              <td className="p-4 text-center font-extrabold text-pixel-white">{r.avg}</td>
              <td className="p-4 text-center">
-              <span className={`inline-block w-7 h-7 rounded-none leading-7 text-center font-black text-xs ${
-               r.predikat === 'A' ? 'bg-pixel-green/10 text-pixel-green border border-emerald-200' :
-               r.predikat === 'B' ? 'bg-blue-50 text-pixel-blue border border-blue-200' :
-               r.predikat === 'C' ? 'bg-amber-50 text-pixel-orange border border-amber-200' :
-               'bg-pixel-red/10 text-pixel-red border border-rose-200'
-              }`}>{r.predikat}</span>
+              {r.isUngraded ? (
+               <span className="text-pixel-lavender font-mono">-</span>
+              ) : (
+               <span className={`inline-block w-7 h-7 rounded-none leading-7 text-center font-black text-xs ${
+                r.predikat === 'A' ? 'bg-pixel-green/10 text-pixel-green border border-emerald-200' :
+                r.predikat === 'B' ? 'bg-blue-50 text-pixel-blue border border-blue-200' :
+                r.predikat === 'C' ? 'bg-amber-50 text-pixel-orange border border-amber-200' :
+                'bg-pixel-red/10 text-pixel-red border border-rose-200'
+               }`}>{r.predikat}</span>
+              )}
+             </td>
+             <td className="p-4 text-center">
+              {r.isUngraded ? (
+               <span className="inline-flex items-center px-2 py-0.5 rounded-none text-[10px] font-bold uppercase bg-pixel-red/10 text-pixel-red border border-pixel-red/30 whitespace-nowrap">
+                Belum Dinilai
+               </span>
+              ) : (
+               <span className="inline-flex items-center px-2 py-0.5 rounded-none text-[10px] font-bold uppercase bg-pixel-green/10 text-pixel-green border border-pixel-green/30 whitespace-nowrap">
+                Sudah Dinilai
+               </span>
+              )}
              </td>
              <td className="p-4 text-pixel-lavender italic text-xs truncate max-w-[200px]" title={r.notes}>{r.notes}</td>
              <td className="p-4 pr-6 text-center">
               <div className="inline-flex items-center justify-center gap-1.5">
-               <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEditingGrade({
-                 id: r.id,
-                 studentName: r.studentName,
-                 nis: r.nis,
-                 class: r.class,
-                 ekskulName: r.ekskulName,
-                 semester: r.semester,
-                 academicYear: r.academicYear,
-                 attitude_score: r.attitude_score,
-                 skill_score: r.skill_score,
-                 activity_score: r.activity_score,
-                 notes: r.rawNotes,
-                })}
-                className="gap-1 text-xs text-pixel-blue border-pixel-blue/40 hover:bg-pixel-blue/10"
-                title="Edit Nilai Siswa"
-               >
-                <Pencil className="w-3.5 h-3.5" />
-                Edit
-               </Button>
+               {!r.isUngraded && (
+                <Button
+                 variant="outline"
+                 size="sm"
+                 onClick={() => setEditingGrade({
+                  id: r.id,
+                  studentName: r.studentName,
+                  nis: r.nis,
+                  class: r.class,
+                  ekskulName: r.ekskulName,
+                  semester: r.semester,
+                  academicYear: r.academicYear,
+                  attitude_score: r.attitude_score,
+                  skill_score: r.skill_score,
+                  activity_score: r.activity_score,
+                  notes: r.rawNotes,
+                 })}
+                 className="gap-1 text-xs text-pixel-blue border-pixel-blue/40 hover:bg-pixel-blue/10"
+                 title="Edit Nilai Siswa"
+                >
+                 <Pencil className="w-3.5 h-3.5" />
+                 Edit
+                </Button>
+               )}
                <Button
                 variant="outline"
                 size="sm"
@@ -3385,9 +3565,15 @@ export default function RecapManagement() {
               </td>
               <td className="p-4 text-center pr-6 text-2xs">
                {r.status !== 'completed' ? (
-                <Button size="xs" variant="outline" onClick={() => copySingleGradeTrackingToWhatsApp(r)} className="border-pixel-gray hover:bg-pixel-navy/50 text-pixel-peach text-2xs">
-                 Salin Pengingat
-                </Button>
+                <div className="flex items-center justify-center gap-2">
+                 <Button size="xs" variant="outline" onClick={() => setSelectedTrackingEkskul(r)} className="border-pixel-blue/50 hover:bg-pixel-blue/10 text-pixel-blue text-2xs gap-1">
+                  <Eye className="w-3 h-3" />
+                  Lihat Siswa
+                 </Button>
+                 <Button size="xs" variant="outline" onClick={() => copySingleGradeTrackingToWhatsApp(r)} className="border-pixel-gray hover:bg-pixel-navy/50 text-pixel-peach text-2xs">
+                  Salin Pengingat
+                 </Button>
+                </div>
                ) : (
                 <span className="text-pixel-green font-semibold">✓ Lengkap</span>
                )}
@@ -3728,6 +3914,64 @@ export default function RecapManagement() {
      </div>
     )}
    </div>
+
+   {/* ═══ Modal: Daftar Siswa Belum Dinilai per Ekskul ═════════════════════ */}
+   {selectedTrackingEkskul && (
+    <div role="dialog" aria-modal="true" data-modal="true" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
+     <div className="bg-pixel-panel rounded-none shadow-pixel-lg border border-pixel-gray/30 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden pixel-slide-in">
+      <div className="flex justify-between items-center px-6 py-4 border-b border-pixel-gray/30 bg-pixel-navy shrink-0">
+       <div>
+        <h3 className="font-bold text-pixel-white text-lg flex items-center gap-2">
+         <Users className="w-5 h-5 text-pixel-orange" />
+         Siswa Belum Dinilai — {selectedTrackingEkskul.name}
+        </h3>
+        <p className="text-xs text-pixel-lavender mt-0.5">
+         Pelatih: <span className="font-semibold text-pixel-peach">{selectedTrackingEkskul.coachName}</span> | Periode: <span className="font-semibold text-pixel-peach">{targetGradeSemester} ({targetGradeAcademicYear})</span>
+        </p>
+       </div>
+       <Button onClick={() => setSelectedTrackingEkskul(null)} variant="ghost" size="icon" className="h-8 w-8 rounded-none">
+        <X className="w-4 h-4" />
+       </Button>
+      </div>
+
+      <div className="p-6 overflow-y-auto max-h-[420px] space-y-3">
+       <div className="flex items-center justify-between text-xs text-pixel-lavender bg-pixel-navy/60 px-3 py-2 border border-pixel-gray/30">
+        <span>Sudah dinilai: <strong className="text-pixel-green">{selectedTrackingEkskul.gradedCount}</strong> / {selectedTrackingEkskul.totalStudents} siswa</span>
+        <span>Belum dinilai: <strong className="text-pixel-red">{selectedTrackingEkskul.pendingCount} siswa</strong></span>
+       </div>
+
+       <table className="w-full text-left border-collapse text-sm">
+        <thead className="bg-pixel-navy border-b border-pixel-gray/30 text-pixel-lavender font-semibold">
+         <tr>
+          <th className="p-3 w-12">No</th>
+          <th className="p-3">NIS</th>
+          <th className="p-3">Nama Siswa</th>
+          <th className="p-3">Kelas</th>
+         </tr>
+        </thead>
+        <tbody className="divide-y divide-pixel-gray/30">
+         {(selectedTrackingEkskul.pendingStudents || []).map((student, idx) => (
+          <tr key={student.studentId} className="hover:bg-pixel-navy/30">
+           <td className="p-3 font-mono text-pixel-lavender">{idx + 1}</td>
+           <td className="p-3 font-mono text-pixel-lavender">{student.nis}</td>
+           <td className="p-3 font-semibold text-pixel-white">{student.fullName}</td>
+           <td className="p-3 text-pixel-peach">{student.studentClass}</td>
+          </tr>
+         ))}
+        </tbody>
+       </table>
+      </div>
+
+      <div className="px-6 py-4 border-t border-pixel-gray/30 bg-pixel-navy flex justify-end gap-2">
+       <Button onClick={() => copySingleGradeTrackingToWhatsApp(selectedTrackingEkskul)} className="bg-pixel-green hover:bg-pixel-green/90 text-pixel-navy font-bold shadow-pixel-sm flex items-center gap-1.5">
+        <ClipboardCheck className="w-4 h-4" />
+        Salin Pengingat WA (Dengan Daftar Siswa)
+       </Button>
+       <Button onClick={() => setSelectedTrackingEkskul(null)} variant="outline">Tutup</Button>
+      </div>
+     </div>
+    </div>
+   )}
 
    {/* ═══ Modal: Detail Sesi Pelatih ════════════════════════════════════════ */}
    {selectedSessionGroup && (
