@@ -17,6 +17,7 @@ import { StickyTable } from '@/components/ui/StickyTable'
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll'
 import { useRowSelection } from '@/hooks/useRowSelection'
 import {
+  enrichGradeStats,
   getDefaultAcademicYear,
   getDefaultGradeSemester,
   getAcademicYearDateRange,
@@ -728,13 +729,14 @@ export default function CoachGrades() {
                         <th className="px-3 py-3.5 w-28 text-center">Sikap</th>
                         <th className="px-3 py-3.5 w-28 text-center">Keterampilan</th>
                         <th className="px-3 py-3.5 w-28 text-center">Aktivitas</th>
+                        <th className="px-3 py-3.5 w-24 text-center">Huruf Mutu</th>
                         <th className="px-4 py-3.5 w-1/3">Catatan / Rekomendasi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pixel-gray/25 text-sm text-pixel-peach">
                       {visibleStudents.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
+                          <td colSpan={9} className="px-6 py-10 text-center text-pixel-lavender font-retro text-lg">
                             Tidak ada siswa yang sesuai filter.
                           </td>
                         </tr>
@@ -754,6 +756,21 @@ export default function CoachGrades() {
                               : pct >= 50
                                 ? 'bg-pixel-yellow/15 text-pixel-yellow border-pixel-yellow/40'
                                 : 'bg-pixel-red/15 text-pixel-red border-pixel-red/40'
+
+                          const hasAnyScore = [
+                            studentGr.attitude_score,
+                            studentGr.skill_score,
+                            studentGr.activity_score,
+                          ].some((v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v)))
+                          const gradeStats = hasAnyScore ? enrichGradeStats(studentGr) : null
+                          const predikatBadgeClass =
+                            gradeStats?.predikat === 'A'
+                              ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50'
+                              : gradeStats?.predikat === 'B'
+                                ? 'bg-blue-500/20 text-blue-400 border-blue-500/50'
+                                : gradeStats?.predikat === 'C'
+                                  ? 'bg-amber-500/20 text-amber-400 border-amber-500/50'
+                                  : 'bg-rose-500/20 text-rose-400 border-rose-500/50'
 
                           return (
                             <tr
@@ -844,6 +861,23 @@ export default function CoachGrades() {
                                 />
                                 {isScale1To10Score(studentGr.activity_score) && (
                                   <p className="text-[10px] text-amber-300 text-center mt-0.5">Skala 1–10?</p>
+                                )}
+                              </td>
+                              <td className="px-3 py-3.5 text-center">
+                                {gradeStats ? (
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span
+                                      className={`inline-flex items-center justify-center w-8 h-7 font-retro text-base font-bold border rounded-none ${predikatBadgeClass}`}
+                                      title={`Rata-rata: ${gradeStats.avg} (Predikat ${gradeStats.predikat})`}
+                                    >
+                                      {gradeStats.predikat}
+                                    </span>
+                                    <span className="text-[10px] font-mono text-pixel-lavender">
+                                      Rata: {gradeStats.avg}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-pixel-lavender/60 font-mono">—</span>
                                 )}
                               </td>
                               <td className="px-4 py-3.5">
